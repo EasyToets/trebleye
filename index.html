@@ -28,6 +28,7 @@
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 7.5v6M9.5 11.500l2.5 2.5 2.5-2.5"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-6"/></symbol>
+  <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.500"/><path d="M2.500 19.500c.5-3.600 3-5.500 6.500-5.500s6 1.900 6.500 5.500M15.500 5.300a3.500 3.500 0 0 1 0 6.400M17.800 14.500c2 .7 3.300 2.400 3.700 5"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
   <symbol id="i-go" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
@@ -58,6 +59,7 @@
       <p id="formatText"></p>
     </div>
     <button type="button" id="useCamera" class="primary big"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button>
+    <button type="button" id="goOnline" hidden><svg class="ic" aria-hidden="true"><use href="#i-friends"/></svg><span><b>Speel online</b><small></small></span></button>
     <p id="setupMsg" class="msg" role="status"></p>
     <div class="list">
       <label class="switch"><span>Automatisch kalibreren<small>Zoekt het bord en begint vanzelf</small></span><input type="checkbox" id="auto" name="auto" checked></label>
@@ -91,6 +93,20 @@
   </div>
 </main>
 
+<main id="friends" class="view" hidden>
+  <header><button id="frBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Online spelen</h2><span class="icon"></span></header>
+  <p id="frMsg" class="msg" role="status"></p>
+  <section id="frOut" class="big" hidden><h2>Speel tegen een vriend</h2><p id="frOutText"></p><button id="frAccount" class="primary big">Account maken</button><button id="frLogin">Ik heb al een account</button></section>
+  <section id="frWait" class="big" hidden><h2 id="frWaitTitle"></h2><p id="frWaitText"></p><p id="frWaitForm" class="form"></p><button id="frSend" class="primary big">Stuur de link</button><button id="frCancel">Toch niet</button></section>
+  <section id="frReady" class="big" hidden><h2 id="frReadyTitle"></h2><p id="frReadyForm" class="form"></p><p id="frReadyPeer" role="status"></p><button id="frCamera" class="primary big"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button><button id="frHand">Met de hand tellen</button><button id="frNo" class="plain">Partij stoppen</button><p>Je tegenstander ziet alleen je bord, zonder geluid, en alleen als jij gooit.</p></section>
+  <div id="frIn" hidden>
+    <div id="frNews" class="list"></div>
+    <section><h2>Vrienden</h2><div id="frList" class="list"></div><p id="frNone">Nog geen vrienden. Deel je code of vul die van een ander in.</p></section>
+    <section class="play"><p>Je speelt <span id="frForm"></span>. <button id="frChange" class="plain">Aanpassen</button></p><button id="frLink">Speel via een link</button></section>
+    <section class="code"><h2>Vriend toevoegen</h2><div><p>Jouw code<b id="frMine"></b></p><button id="frShare">Delen</button></div><form id="frAdd"><input id="frCode" aria-label="Code van je vriend" placeholder="Code van je vriend" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="primary">Toevoegen</button></form></section>
+  </div>
+</main>
+
 <main id="calibrate" class="view" hidden>
   <header><button id="calBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Bord zoeken</h2><span class="icon"></span></header>
   <div class="stage">
@@ -119,6 +135,7 @@
 <main id="play" class="view" hidden>
   <header><span id="live"><svg id="eye" aria-hidden="true"><use href="#logo"/></svg><span id="liveText"></span></span><h2 id="match"></h2><button id="menuOpen" class="plain icon" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button></header>
   <section class="left">
+    <p id="peer" role="status" hidden></p>
     <div id="scores"></div>
     <div id="slots"></div>
     <p id="status" class="msg" role="status"></p>
@@ -132,6 +149,7 @@
       <canvas id="preview" role="img" aria-label="Camerabeeld. Knijp om in te zoomen."></canvas>
       <div class="zoombar"><button id="nearOut" aria-label="Uitzoomen">−</button><button id="nearIn" aria-label="Inzoomen">+</button></div>
     </div>
+    <div id="friendView" class="pane" hidden><canvas id="friend" width="480" height="480" role="img" aria-label="Live beeld van het bord van je tegenstander"></canvas><p id="friendNote"></p></div>
   </section>
   <div class="bar"><button id="undo"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>Wis dart</button><button id="next" class="primary">Volgende beurt</button></div>
 </main>
@@ -163,6 +181,7 @@
   <div id="wonScore"></div>
   <canvas id="heat" width="640" height="640" role="img" aria-label="Waar jouw darts deze partij landden"></canvas>
   <div id="wonStats"></div>
+  <p id="wonPeer" class="msg warn"></p>
   <div class="stack"><button id="wonNext" class="primary big">Volgende leg</button><button id="wonNew" class="primary big">Nog een keer</button><div class="row"><button id="wonFix">Klopt niet</button><button id="wonStop">Partij stoppen</button><button id="wonSetup">Beginscherm</button></div></div>
 </dialog>
 <dialog id="gameBox">
@@ -221,6 +240,8 @@
 <script src="js/stats.js"></script>
 <script src="js/store.js"></script>
 <script src="js/mine.js"></script>
+<script src="js/online.js"></script>
+<script src="js/friends.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -51,7 +51,7 @@
     // Dezelfde partij opnieuw; nu begint de ander.
     again() {
       const m = this.match, first = (m.first + 1) % this.players.length;
-      return new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [] } });
+      return new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [], no: (m.no || 0) + 1 } });
     }
     add(dart) {
       if (this.state().turn.over) return false;

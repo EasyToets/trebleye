@@ -278,3 +278,19 @@ ol { margin: 0 0 18px; padding-left: 1.3em; display: grid; gap: 12px; }
   #won[open] { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; display: flex; flex-direction: column; padding-top: max(20px, env(safe-area-inset-top)); background: radial-gradient(130% 420px at 50% -100px, #6b181d 0, #2a1114 46%, var(--bg) 100%); }
   #won #heat { width: min(100%, 22dvh); } #won #wonStats div { padding: 8px 0; } #won .stack { margin-top: auto; background: linear-gradient(transparent, var(--bg) 16px); }
 }
+
+/* online spelen */
+#goOnline { justify-content: flex-start; text-align: left; min-height: 62px; background: var(--panel); } #goOnline span { flex: 1; } #goOnline b, #goOnline small { display: block; } #goOnline small { color: var(--dim); font-weight: 400; font-size: .9rem; }
+#goOnline:not([data-n=""])::after { content: attr(data-n); min-width: 28px; padding: 0 8px; line-height: 28px; text-align: center; border-radius: 14px; background: var(--red); font-weight: 800; }
+#friends { max-width: 640px; } #friends section > h2 { margin-bottom: 12px; } #friends p { color: var(--dim); } #frMsg { margin: 0 0 14px; overflow-wrap: anywhere; } #friends .msg.warn { color: var(--text); }
+#friends .big:is(section) { display: grid; gap: 14px; padding-top: 6vh; } #friends section.big h2 { font: 900 clamp(1.9rem, 9vw, 2.6rem)/1.05 var(--font); font-stretch: 112%; letter-spacing: -.035em; margin: 0; overflow-wrap: anywhere; } #friends .form { color: var(--text); font-weight: 600; }
+#frIn { display: grid; gap: 28px; padding-bottom: 24px; }
+.who { display: flex; align-items: center; gap: 8px; min-height: 70px; padding: 9px 0; } .who span { flex: 1; } .who b, .who small { display: block; overflow-wrap: anywhere; } .who small { color: var(--dim); font-size: .9rem; } .who button { width: auto; flex: none; min-height: 48px; } .who .icon { width: 44px; padding: 0; font-size: 1.5rem; font-weight: 400; color: var(--dim); }
+.who.here small { color: #4fd39a; font-weight: 600; }
+#frNews { background: linear-gradient(#fff, #e9e9e5); color: var(--ink); } #frNews > * + * { border-color: #cfcfca; } #frNews small { color: #55585f; } #frNews button:not(.primary) { background: #d9d9d4; color: var(--ink); }
+.play p button { display: inline; width: auto; min-height: 0; padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; } .play > button { margin-top: 10px; }
+.code > div { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-radius: 12px; background: var(--panel); } .code > div p { flex: 1; } .code div button { width: auto; } #frMine { display: block; color: var(--text); font: 800 2rem/1.1 var(--font); letter-spacing: .08em; }
+#frAdd { display: flex; gap: 10px; margin-top: 10px; } #frAdd input { flex: 1; } #frAdd button { width: auto; }
+#peer { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; font-size: .9rem; font-weight: 600; } #peer::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #f0b429; } #peer.ok { color: var(--dim); font-weight: 500; } #peer.ok::before { background: #4fd39a; }
+#friendView canvas { background: #000; } #friendNote { position: absolute; inset: 0; display: grid; place-content: center; pointer-events: none; } #wonPeer { text-align: center; margin-bottom: 8px; }
+@media (max-width: 819px) { #play:has(#peer:not([hidden])) #arena { max-width: min(100%, max(230px, 100dvh - var(--rest) - 76px)); } #friendView canvas { max-height: max(230px, 100dvh - 486px); width: auto; max-width: 100%; } }
