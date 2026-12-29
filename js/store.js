@@ -17,7 +17,8 @@
     write(k, v) { try { if (v == null) this.storage.removeItem(k); else this.storage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
     // Potjes van wie nu is ingelogd, plus potjes die nog van niemand zijn. Nieuwste eerst.
     own() { const id = this.user && this.user.id; return this.list.filter(r => !r.owner || r.owner === id).sort((a, b) => b.at - a.at); }
-    games() { return this.own().filter(r => !r.game.mode); }
+    games() { return this.own().filter(r => !r.game.mode && !r.game.kind); }
+    crickets() { return this.own().filter(r => r.game.kind === 'cricket'); }
     trainings(mode) { return this.own().filter(r => r.game.mode && (!mode || r.game.mode === mode)); }
     put(r) {
       const old = this.list.find(o => o.id === r.id), same = old && JSON.stringify(old.game) === JSON.stringify(r);
@@ -102,7 +103,7 @@
       }
       this.state = ''; this.write(GAMES, this.list);
     }
-    static valid(g) { return !!g && (g.mode ? ['rond', 'dubbel', 'ladder'].includes(g.mode) && Number.isFinite(g.score) : [301, 501, 701].includes(g.start)) && Array.isArray(g.players) && g.players.length > 0 && g.players.every(p => typeof p === 'string') && !!g.players[g.me] && Array.isArray(g.turns) && g.turns.every(t => Array.isArray(t) && !!g.players[t[0]] && Array.isArray(t[1]) && t[1].every(d => Array.isArray(d) && d.every(v => v == null || Number.isFinite(v)))); }
+    static valid(g) { return !!g && (g.mode ? ['rond', 'dubbel', 'ladder'].includes(g.mode) && Number.isFinite(g.score) : g.kind ? g.kind === 'cricket' : [301, 501, 701].includes(g.start)) && Array.isArray(g.players) && g.players.length > 0 && g.players.every(p => typeof p === 'string') && !!g.players[g.me] && Array.isArray(g.turns) && g.turns.every(t => Array.isArray(t) && !!g.players[t[0]] && Array.isArray(t[1]) && t[1].every(d => Array.isArray(d) && d.every(v => v == null || Number.isFinite(v)))); }
   }
   if (typeof module !== 'undefined') module.exports = Store; else root.Store = Store;
 })(this);

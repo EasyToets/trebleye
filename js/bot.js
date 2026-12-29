@@ -31,10 +31,13 @@
   // form: hoe deze leg loopt. Zo is geen enkel potje van dezelfde bot gelijk.
   const form = (rnd = Math.random) => Math.exp(gauss(rnd) * .07);
   function dart(avg, left, darts, doubleOut, shape = 1, rnd = Math.random) {
-    const aim = target(left, darts, doubleOut), s = spreadFor(avg) * shape, [x, y] = spot(aim.n, aim.m);
+    return throwAt(avg, target(left, darts, doubleOut), shape, rnd);
+  }
+  function throwAt(avg, aim, shape = 1, rnd = Math.random) {
+    const s = spreadFor(avg) * shape, [x, y] = spot(aim.n, aim.m);
     const px = x + gauss(rnd) * s, py = y + gauss(rnd) * s * 1.1, hit = Board.scoreAt(px, py), far = Math.hypot(px, py) > 205 ? 205 / Math.hypot(px, py) : 1;
     return { n: hit.n, m: hit.m, x: px * far, y: py * far };
   }
-  const api = { MIN, MAX, name, spreadFor, target, form, dart, TABLE };
+  const api = { MIN, MAX, name, spreadFor, target, form, dart, throwAt, TABLE };
   if (node) module.exports = api; else root.Bot = api;
 })(this);

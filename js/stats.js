@@ -2,7 +2,7 @@
 (function (root) {
   const Game = typeof module !== 'undefined' ? require('./game.js') : root.Game;
   function pack(game) {
-    return { id: game.id, at: game.at, start: game.start, double: game.doubleOut, players: game.players, me: game.me || 0, ...(game.bot ? { bot: game.bot } : {}),
+    return { id: game.id, at: game.at, start: game.start, double: game.doubleOut, players: game.players, me: game.me || 0, ...(game.kind ? { kind: game.kind } : {}), ...(game.bot ? { bot: game.bot } : {}),
       turns: game.turns.map(t => [t.p, t.darts.map(d => d.x == null ? [d.n, d.m] : [d.n, d.m, Math.round(d.x), Math.round(d.y)])]) };
   }
   function unpack(r) {

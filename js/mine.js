@@ -23,12 +23,12 @@
 
     // ---------- statistieken ----------
     function stats() {
+      $('statsCricket').hidden = true; if (only === 'cricket' && page !== 2) return cricket();
       const all = store.games(), list = all.filter(o => !only || o.game.start === only), t = Stats.all(list.map(o => o.game)), u = store.user;
       $('statsNote').textContent = store.state || (store.online && !u && all.length ? 'Deze potjes staan alleen op dit toestel. Log in om ze te bewaren.' : '');
-      $('statsKinds').replaceChildren(...[0, 301, 501, 701].map(k => { const b = el('button', '', k || 'Alles'); b.setAttribute('aria-pressed', only === k); b.onclick = () => { only = k; most = 20; stats(); }; return b; }));
+      heads();
       training(); for (const i of ['statsKinds', 'statsNote']) $(i).hidden = page === 2;
       $('statsEmpty').hidden = !!list.length || page === 2; $('statsAll').hidden = !list.length || page !== 0; $('statsGames').hidden = !list.length || page !== 1;
-      [...$('statsTabs').children].forEach((b, i) => { b.setAttribute('aria-pressed', page === i); b.onclick = () => { page = i; stats(); }; });
       $('statsEmpty').querySelector('p').textContent = all.length ? 'Nog geen uitgegooide potjes met deze startscore.' : 'Zodra een potje uit is, zie je hier je gemiddelde, je records en waar je darts landen.';
       if (!list.length) return;
       $('avgBig').textContent = nr(t.avg);
@@ -39,9 +39,29 @@
       const facts = [['Eerste negen darts', nr(t.first9)], ['Beste potje', nr(t.top)], ['Hoogste beurt', t.best], ['Hoogste finish', t.out || '–'], ['Dubbels raak', t.tries ? Math.round(t.hits / t.tries * 100) + '%' : '–'], ['Gewonnen van ander', t.versus ? `${t.wins} van ${t.versus}` : '–'], ...(t.bots ? [['Gewonnen van bot', `${t.botWins} van ${t.bots}`], ['180 gegooid', t.c180]] : [])];
       $('facts').replaceChildren(...facts.map(([k, v]) => { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); return f; }));
       if (page === 0) { drawHeat('statsHeat', t.darts); where(t.darts); spread(t.turns); doubles(t.doubles); }
+      rows(list, t.each);
+    }
+    function heads() {
+      $('statsKinds').replaceChildren(...[0, 301, 501, 701, 'cricket'].map(k => { const b = el('button', '', k === 'cricket' ? 'Cricket' : k || 'Alles'); b.setAttribute('aria-pressed', only === k); b.onclick = () => { only = k; most = 20; stats(); }; return b; }));
+      [...$('statsTabs').children].forEach((b, i) => { b.setAttribute('aria-pressed', page === i); b.onclick = () => { page = i; stats(); }; });
+    }
+    // Cricket telt in marks en heeft daarom eigen cijfers.
+    function cricket() {
+      const list = store.crickets(), t = Crickets.all(list.map(o => o.game)), some = list.length > 0; heads(); training();
+      $('statsNote').hidden = $('statsKinds').hidden = false; $('statsNote').textContent = store.state || (store.online && !store.user && some ? 'Deze potjes staan alleen op dit toestel. Log in om ze te bewaren.' : '');
+      $('statsAll').hidden = true; $('statsEmpty').hidden = some; $('statsCricket').hidden = !some || page !== 0; $('statsGames').hidden = !some || page !== 1;
+      $('statsEmpty').querySelector('p').textContent = 'Zodra een potje Cricket klaar is, zie je hier je marks per beurt en je beste vakken.'; if (!some) return;
+      $('mprBig').textContent = nr(t.avg); $('mprForm').textContent = `Over ${list.length} ${list.length === 1 ? 'potje' : 'potjes'}`;
+      const facts = [['Beste potje', nr(t.top)], ['Beste beurt', t.best + ' marks'], ['Gewonnen van ander', t.versus ? `${t.wins} van ${t.versus}` : '–'], ['Gewonnen van bot', t.bots ? `${t.botWins} van ${t.bots}` : '–']];
+      $('cricketFacts').replaceChildren(...facts.map(([k, v]) => { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); return f; }));
+      const most = Math.max(1, ...Object.values(t.hits)), box = el('div', 'spread');
+      for (const n of Crickets.NUMS) { const r = el('div'), b = el('i'), q = el('span'); b.style.width = t.hits[n] / most * 100 + '%'; q.append(b); r.append(el('span', '', n === 25 ? 'Bull' : n), q, el('b', '', t.hits[n]), el('small', '', t.marks ? Math.round(t.hits[n] / t.marks * 100) + '%' : '')); box.append(r); }
+      $('cricketNums').replaceChildren(el('h2', '', 'Marks per vak'), box); if (page === 0) drawHeat('cricketHeat', t.darts); if (page === 1) rows(list, t.each, 'Cricket');
+    }
+    function rows(list, each, kind) {
       $('games').replaceChildren(...list.slice(0, most).map((o, i) => {
-        const g = o.game, e = t.each[i], b = el('button'), left = el('span'), against = g.players.filter((p, k) => k !== g.me).join(', ');
-        left.append(el('b', '', against ? `${e.won ? 'Gewonnen' : 'Verloren'} van ${against}` : `${g.start} alleen`), el('small', '', `${day(o.at)}, ${against ? g.start + ', ' : ''}${e.thrown} darts`));
+        const g = o.game, e = each[i], b = el('button'), left = el('span'), against = g.players.filter((p, k) => k !== g.me).join(', ');
+        left.append(el('b', '', against ? `${e.won ? 'Gewonnen' : 'Verloren'} van ${against}` : `${kind || g.start} alleen`), el('small', '', `${day(o.at)}, ${against ? (kind || g.start) + ', ' : ''}${e.thrown} darts`));
         b.append(left, el('strong', '', nr(e.avg))); b.onclick = () => details(o); return b;
       }));
       $('gamesMore').hidden = list.length <= most;
@@ -102,9 +122,9 @@
     }
     let shownGame = null;
     function details(o) {
-      const g = o.game, both = g.players.map((p, i) => Stats.one(g, i)), row = (k, v) => { const d = el('div'); d.append(el('span', '', k), ...v.map(x => el('b', '', x))); return d; };
-      shownGame = o; $('gameTitle').textContent = `${g.start}, ${full(o.at)}`; $('gameSure').hidden = true; $('gameDrop').hidden = false;
-      $('gameStats').replaceChildren(...(g.players.length > 1 ? [row('', g.players)] : []), row('Gemiddeld', both.map(b => nr(b.avg))), row('Darts', both.map(b => b.thrown)), row('Beste beurt', both.map(b => b.best)), row('Finish', both.map(b => b.out || '–')));
+      const g = o.game, ck = g.kind === 'cricket', both = g.players.map((p, i) => (ck ? Crickets : Stats).one(g, i)), row = (k, v) => { const d = el('div'); d.append(el('span', '', k), ...v.map(x => el('b', '', x))); return d; };
+      shownGame = o; $('gameTitle').textContent = `${ck ? 'Cricket' : g.start}, ${full(o.at)}`; $('gameSure').hidden = true; $('gameDrop').hidden = false;
+      $('gameStats').replaceChildren(...(g.players.length > 1 ? [row('', g.players)] : []), row(ck ? 'Marks per beurt' : 'Gemiddeld', both.map(b => nr(b.avg))), row('Darts', both.map(b => b.thrown)), row('Beste beurt', both.map(b => b.best + (ck ? ' marks' : ''))), ck ? row('Punten', both.map(b => b.points)) : row('Finish', both.map(b => b.out || '–')));
       drawHeat('gameHeat', both[g.me].darts); $('gameBox').showModal();
     }
 

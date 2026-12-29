@@ -45,14 +45,14 @@
     // De volgende leg. Per leg en per set begint een ander.
     follow() {
       const s = this.state(), done = [...this.match.done, s.winner], sums = s.players.map((p, i) => { const a = this.match.sums[i] || [0, 0]; return [a[0] + p.scored, a[1] + p.thrown]; });
-      const g = new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, bot: this.bot, match: { ...this.match, done, sums } }), at = g.score(null);
+      const g = new this.constructor({ start: this.start, players: this.players, doubleOut: this.doubleOut, bot: this.bot, match: { ...this.match, done, sums } }), at = g.score(null);
       g.turns[0].p = (this.match.first + at.set + at.leg - 2) % this.players.length;
       return g;
     }
     // Dezelfde partij opnieuw; nu begint de ander.
     again() {
       const m = this.match, first = (m.first + 1) % this.players.length;
-      return new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, bot: this.bot, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [], no: (m.no || 0) + 1 } });
+      return new this.constructor({ start: this.start, players: this.players, doubleOut: this.doubleOut, bot: this.bot, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [], no: (m.no || 0) + 1 } });
     }
     add(dart) {
       if (this.state().turn.over) return false;

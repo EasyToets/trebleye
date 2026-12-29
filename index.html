@@ -44,7 +44,7 @@
   <div class="home">
     <button type="button" id="resume" hidden>Vorige partij hervatten</button>
     <div class="mine"><button type="button" id="me"><span class="top"><b></b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></span><span id="meFacts"></span></button><button type="button" id="login" hidden>Inloggen</button></div>
-    <button type="button" id="goPlay" class="tile"><b>Speel nu</b><small>Alleen, met een vriend of een bot</small></button>
+    <button type="button" id="goPlay" class="tile"><b>Speel nu</b><small>501, Cricket en meer, ook tegen een bot</small></button>
     <button type="button" id="goTrain" class="tile"><b>Training</b><small>Drie spellen, met je eigen records</small></button>
     <button type="button" id="goOnline" class="tile" hidden><b>Speel online</b><small></small></button>
     <div class="list links">
@@ -59,11 +59,12 @@
   <header><button type="button" id="createBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="createTitle">Nieuwe partij</h2><span class="icon"></span></header>
   <form id="form">
     <fieldset id="modes"><legend>Kies een spel</legend></fieldset>
-    <fieldset class="seg">
-      <legend>Startscore</legend>
+    <fieldset class="seg kinds">
+      <legend>Spel</legend>
       <label><input type="radio" name="start" value="301"><span>301</span></label>
       <label><input type="radio" name="start" value="501" checked><span>501</span></label>
       <label><input type="radio" name="start" value="701"><span>701</span></label>
+      <label id="kindCricket"><input type="radio" name="start" value="cricket"><span>Cricket</span></label>
     </fieldset>
     <fieldset class="seg vs">
       <legend>Tegen wie</legend>
@@ -110,6 +111,12 @@
     <section class="where"><h2>Waar je darts landen</h2><canvas id="statsHeat" width="900" height="900" role="img" aria-label="Kaart van al je darts"></canvas><p class="legend"><span>Weinig</span><i></i><span>Vaak</span></p><p id="heatText"></p></section>
     <section id="spread"></section>
     <section id="doubles"></section>
+  </div>
+  <div id="statsCricket" hidden>
+    <section class="hero"><b id="mprBig"></b><p>marks per beurt</p><p id="mprForm"></p></section>
+    <dl id="cricketFacts"></dl>
+    <section id="cricketNums"></section>
+    <section class="where"><h2>Waar je darts landen</h2><canvas id="cricketHeat" width="900" height="900" role="img" aria-label="Kaart van je darts bij Cricket"></canvas><p class="legend"><span>Weinig</span><i></i><span>Vaak</span></p></section>
   </div>
   <div id="statsTrain" hidden></div>
   <section id="statsGames" class="played"><div id="games" class="list"></div><button id="gamesMore">Meer potjes</button></section>
@@ -256,6 +263,7 @@
 <script src="js/tracker.js"></script>
 <script src="js/detector.js"></script>
 <script src="js/game.js"></script>
+<script src="js/cricket.js"></script>
 <script src="js/bot.js"></script>
 <script src="js/train.js"></script>
 <script src="js/sim.js"></script>

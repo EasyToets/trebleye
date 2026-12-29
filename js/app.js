@@ -433,7 +433,7 @@
     for (const d of game.turn.darts) if (d.rx != null) samples.push({ x: d.rx, y: d.ry, n: d.n, m: d.m });
     shift = Learn.shift(samples);
     if (!game.next()) return false;
-    if (game.mode ? game.mode !== 'ladder' : botTurn()) return true;
+    if (game.kind || (game.mode ? game.mode !== 'ladder' : botTurn())) return true;
     const s = game.state(), left = s.players[s.turn.p].left;
     if (speak && left <= 170 && Learn.checkout(left, 3, game.doubleOut)) Sound.call(['r' + left], 1.6);
     return true;
@@ -482,7 +482,7 @@
   function stopBot() { clearTimeout(botWait); botWait = 0; }
   function botDart() {
     if (botForm[0] !== game.id) botForm = [game.id, Bot.form()];
-    const s = game.state(), d = Bot.dart(game.bot, s.players[1].left, 3 - game.turn.darts.length, game.doubleOut, botForm[1]);
+    const s = game.state(), d = game.kind ? Bot.throwAt(game.bot, Crickets.target(s), botForm[1]) : Bot.dart(game.bot, s.players[1].left, 3 - game.turn.darts.length, game.doubleOut, botForm[1]);
     game.add(d); return d;
   }
   // Eén stap van de bot: een dart, of na zijn laatste dart de beurt aan jou.
@@ -534,8 +534,8 @@
   function won(s) {
     if (game.mode) return wonTraining(s);
     $('won').classList.remove('train');
-    const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1, alone = s.players.length === 1, nr = v => v.toFixed(1).replace('.', ','), one = s.players.map((p, i) => Stats.one(Stats.pack(game), i));
-    $('wonTitle').textContent = alone ? { leg: 'Leg uit!', set: 'Set uit!', match: more ? 'Alles uitgegooid!' : 'Uit!' }[at.kind] : `${s.players[s.winner].name} ${{ leg: 'pakt de leg', set: 'pakt de set', match: 'wint!' }[at.kind]}`;
+    const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1, alone = s.players.length === 1, nr = v => v.toFixed(1).replace('.', ','), ck = game.kind === 'cricket', one = s.players.map((p, i) => (ck ? Crickets : Stats).one(Stats.pack(game), i));
+    $('wonTitle').textContent = alone ? { leg: ck ? 'Alles dicht!' : 'Leg uit!', set: ck ? 'Alles dicht!' : 'Set uit!', match: ck ? 'Alles dicht!' : more ? 'Alles uitgegooid!' : 'Uit!' }[at.kind] : `${s.players[s.winner].name} ${{ leg: 'pakt de leg', set: 'pakt de set', match: 'wint!' }[at.kind]}`;
     // Stand: bij meer sets telt de set, met de legs eronder.
     $('wonScore').hidden = !more;
     $('wonScore').replaceChildren(...s.players.map((p, i) => {
@@ -545,8 +545,8 @@
       return d;
     }));
     const row = (k, f) => { const d = el('div'); d.append(el('span', '', k), ...s.players.map((p, i) => el('b', '', f(p, one[i], i)))); return d; };
-    $('wonStats').replaceChildren(...(alone ? [] : [row('', p => p.name)]), row(m.done.length ? 'Deze leg' : 'Gemiddeld', p => nr(p.avg)), ...(m.done.length ? [row('Hele partij', (p, o, i) => nr(game.total(i)))] : []),
-      row('Eerste negen', (p, o) => o.firstDarts ? nr(o.first / o.firstDarts * 3) : '–'), row('Beste beurt', p => p.best), row('Darts gegooid', p => p.thrown), row('Uitgegooid', (p, o) => o.out || '–'), ...(game.doubleOut ? [row('Dubbels raak', (p, o) => o.tries ? `${o.hits} van ${o.tries}` : '–')] : []));
+    $('wonStats').replaceChildren(...(alone ? [] : [row('', p => p.name)]), ...(ck && !alone ? [row('Punten', p => p.left)] : []), row(m.done.length ? 'Deze leg' : ck ? 'Marks per beurt' : 'Gemiddeld', p => nr(p.avg)), ...(m.done.length ? [row('Hele partij', (p, o, i) => nr(game.total(i)))] : []),
+      ...(ck ? [row('Beste beurt', p => p.best + ' marks'), row('Darts gegooid', p => p.thrown)] : [row('Eerste negen', (p, o) => o.firstDarts ? nr(o.first / o.firstDarts * 3) : '–'), row('Beste beurt', p => p.best), row('Darts gegooid', p => p.thrown), row('Uitgegooid', (p, o) => o.out || '–'), ...(game.doubleOut ? [row('Dubbels raak', (p, o) => o.tries ? `${o.hits} van ${o.tries}` : '–')] : [])]));
     $('wonNew').hidden = !at.over; $('wonSetup').hidden = !at.over; $('wonNext').hidden = at.over; $('wonStop').hidden = at.over;
     $('wonNext').textContent = nextText(at);
     drawHeat('heat', game.turns.filter(t => t.p === (game.bot ? 0 : s.winner)).flatMap(t => t.darts));
@@ -584,6 +584,27 @@
     if (game.mode === 'ladder') { const out = el('p', 'out' + (way ? ' on' : '')); if (way) out.append('Uitgooien', ...way.path.map(t => el('i', '', Board.label(t)))); else out.textContent = s.turn.out ? `Uit! Volgende: ${Math.min(170, s.goal + 1)}` : 'Deze beurt niet uit te gooien'; $('scores').append(out); }
     else if (game.mode === 'dubbel') { const out = el('p', 'out on'); out.append('Gooi op', el('i', '', two.n === 25 ? 'Bull' : 'D' + two.n)); $('scores').append(out); }
   }
+  // ---------- cricket ----------
+  // Marks zoals op een krijtbord: een streep, een kruis, en een kring eromheen als het vak dicht is.
+  function mark(n) { return `<svg viewBox="0 0 24 24" aria-hidden="true">${n > 0 ? '<path d="M18 6 6 18"/>' : ''}${n > 1 ? '<path d="M6 6l12 12"/>' : ''}${n > 2 ? '<circle cx="12" cy="12" r="10.5"/>' : ''}</svg>`; }
+  function faceCricket(s) {
+    const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1, two = s.players.length > 1, nr = v => v.toFixed(1).replace('.', ','); if (s.winner === null && auto) stopCount();
+    $('match').textContent = 'Cricket' + (more ? `, ${m.sets > 1 ? `set ${at.set}, ` : ''}leg ${at.leg}` : '');
+    const cards = s.players.map((p, i) => {
+      const on = i === s.turn.p, d = el('div', 'player ck' + (on ? ' on' : '') + (two ? ' two' : '')), name = el('span', 'name', p.name), closed = Crickets.NUMS.filter(n => p.marks[n] >= 3).length, big = el('b', '', two ? p.left : closed), facts = el('dl');
+      if (more && two) { const e = el('em', '', m.sets > 1 ? `${at.sets[i]} | ${at.legs[i]}` : at.legs[i]); e.setAttribute('aria-label', (m.sets > 1 ? `${at.sets[i]} sets, ` : '') + `${at.legs[i]} legs`); name.prepend(e); }
+      for (const [k, v] of [[two ? 'Marks per beurt' : 'Per beurt', nr(p.avg)], ...(two ? [] : [['Dicht', closed + ' van 7']]), ['Darts', p.thrown]]) { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); facts.append(f); }
+      d.append(name, big, facts); if (on && two && game.turns.length !== wasTurn) d.classList.add('up');
+      if (two && wasLeft[i] != null && wasLeft[i] !== p.left) countTo(big, wasLeft[i], p.left); wasLeft[i] = p.left; return d;
+    });
+    const t = el('table', 'marks'), head = el('tr'); head.append(el('td'));
+    for (const n of Crickets.NUMS) { const h = el('th', s.players.every(p => p.marks[n] >= 3) ? 'shut' : '', n === 25 ? 'Bull' : n); h.scope = 'col'; head.append(h); } t.append(head);
+    s.players.forEach((p, i) => {
+      const r = el('tr', i === s.turn.p ? 'on' : ''), h = el('th', '', p.name); h.scope = 'row'; r.append(h);
+      for (const n of Crickets.NUMS) { const c = el('td', p.marks[n] >= 3 ? 'full' : ''); c.innerHTML = mark(p.marks[n]); c.setAttribute('aria-label', `${p.marks[n]} van 3`); r.append(c); } t.append(r);
+    });
+    $('scores').replaceChildren(...cards, t); $('rounds').hidden = true; wasTurn = game.turns.length; wasLeft.length = s.players.length; aim = null;
+  }
   // ---------- volgende leg ----------
   let auto = 0;
   const nextText = at => at.kind === 'set' ? 'Volgende set' : 'Volgende leg';
@@ -606,7 +627,8 @@
   // De caller roept de beurt. Zonder stempakket valt hij terug op de Engelse stem van het toestel.
   function callTurn(s, wait) {
     shout(s);
-    if (!speak || (game.mode && game.mode !== 'ladder')) return;
+    if (game.kind && s.winner === null && speak && s.turn.points) { Sound.call([String(s.turn.points)], wait); return; }
+    if (!speak || (game.kind && s.winner === null) || (game.mode && game.mode !== 'ladder')) return;
     const key = game.mode ? (s.turn.out ? 'leg' : s.turn.bust ? 'bust' : String(s.turn.sum)) : s.winner !== null ? game.score(s.winner).kind : s.turn.bust ? 'bust' : String(s.turn.sum);
     if (Sound.call([key], wait) || !window.speechSynthesis) return;
     const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', leg: 'Game shot, and the leg!', set: 'Game shot, and the set!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
@@ -618,8 +640,8 @@
     speak = f.speak.checked; thud = f.thud.checked;
     const demo = !!source && source.kind === 'demo', me = f.p1.value.trim() || 'Speler 1', vs = demo ? 'alone' : f.vs.value, avg = +f.bot.value;
     if (how === 'train') return Object.assign(new Training.Train({ mode: f.mode.value, players: [me] }), { id: mine.id(), at: Date.now() });
-    const players = vs === 'friend' ? [me, f.p2.value.trim() || 'Speler 2'] : vs === 'bot' ? [me, Bot.name(avg)] : [me];
-    return Object.assign(new Game({ start: +f.start.value, players, doubleOut: f.double.checked, bot: vs === 'bot' ? avg : 0, match: { sets: +f.sets.value, legs: +f.legs.value, first: 0, done: [], sums: [] } }), { id: mine.id(), at: Date.now(), demo });
+    const players = vs === 'friend' ? [me, f.p2.value.trim() || 'Speler 2'] : vs === 'bot' ? [me, Bot.name(avg)] : [me], ck = f.start.value === 'cricket';
+    return Object.assign(new (ck ? Crickets.Cricket : Game)({ start: +f.start.value, players, doubleOut: f.double.checked, bot: vs === 'bot' ? avg : 0, match: { sets: +f.sets.value, legs: +f.legs.value, first: 0, done: [], sums: [] } }), { id: mine.id(), at: Date.now(), demo });
   }
   const KEY = 'raakpunt-partij';
   function save(s) {
@@ -643,6 +665,11 @@
   let callTimer = 0;
   function shout(s) {
     const c = $('call'), sum = s.turn.sum; if (s.winner !== null) return;
+    if (game.kind) {
+      c.replaceChildren(el('b', '', sum || 'Mis'), ...(sum ? [el('span', '', (sum === 1 ? 'mark' : 'marks') + (s.turn.points ? `, ${s.turn.points} punten` : ''))] : []));
+      c.className = ''; void c.offsetWidth; c.className = !sum ? 'go bust' : sum >= 7 ? 'go ton' : 'go'; if (sum >= 7) confetti(document.body, sum === 9 ? 160 : 70);
+      clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, sum >= 7 ? 2300 : 1500); return;
+    }
     if (game.mode && (game.mode !== 'ladder' || s.turn.out)) {
       const good = game.mode === 'dubbel' ? s.turn.hits > 0 : s.turn.out || sum > 0; c.replaceChildren(el('b', '', game.mode === 'ladder' ? 'Uit!' : game.mode === 'dubbel' ? (sum > 0 ? '+' : '') + sum : sum ? sum + ' raak' : 'Mis'));
       c.className = ''; void c.offsetWidth; c.className = good ? 'go' : 'go bust'; if (s.turn.out || s.turn.hits === 3) confetti(document.body, 70);
@@ -669,7 +696,7 @@
   }
   function render() {
     const s = game.state(), me = s.players[s.turn.p];
-    if (game.mode) { save(s); faceTraining(s); } else face(s, me);
+    if (game.mode) { save(s); faceTraining(s); } else if (game.kind) { save(s); faceCricket(s); } else face(s, me);
     controls(s); playBot();
   }
   function face(s, me) {
@@ -716,7 +743,7 @@
     });
     const landed = game.turn.darts.length > shown;
     shown = game.turn.darts.length;
-    $('slots').replaceChildren(...slots, el('div', s.turn.bust ? 'sum dead' : 'sum', s.turn.bust ? 'Dood' : game.mode === 'dubbel' && s.turn.sum > 0 ? '+' + s.turn.sum : s.turn.sum)); $('slots').dataset.unit = game.mode === 'rond' ? 'raak' : 'beurt';
+    $('slots').replaceChildren(...slots, el('div', s.turn.bust ? 'sum dead' : 'sum', s.turn.bust ? 'Dood' : game.mode === 'dubbel' && s.turn.sum > 0 ? '+' + s.turn.sum : s.turn.sum)); $('slots').dataset.unit = game.kind ? 'marks' : game.mode === 'rond' ? 'raak' : 'beurt';
     const away = !myTurn(), pic = away && duel && duel.theirCam && duel.near && !duel.gone, view = away ? (pic ? look : 'map') : source ? tab : 'map';
     $('next').textContent = s.winner !== null ? 'Verder' : away ? `${other()} gooit` : 'Volgende beurt'; $('next').disabled = away && s.winner === null; $('undo').disabled = !canUndo();
     $('empty').hidden = $('recal').hidden = $('report').hidden = $('measure').hidden = !source;
@@ -859,7 +886,7 @@
   $('form').onsubmit = e => e.preventDefault();
   // Partij instellen. how: '' = nieuw, 'loaded' = vorige partij verder, 'online' = alleen de instellingen.
   let how = '';
-  function openCreate(as = how) { how = as; $('create').dataset.how = as; $('createTitle').textContent = as === 'loaded' ? 'Vorige partij' : as === 'online' ? 'Instellingen' : as === 'train' ? 'Training' : 'Nieuwe partij'; if (as === 'train') drawModes(); if (as !== 'loaded') $('setupMsg').textContent = ''; formatText(); show('create'); }
+  function openCreate(as = how) { how = as; $('create').dataset.how = as; if (as === 'online' && $('form').elements.start.value === 'cricket') $('form').elements.start.value = '501'; $('createTitle').textContent = as === 'loaded' ? 'Vorige partij' : as === 'online' ? 'Instellingen' : as === 'train' ? 'Training' : 'Nieuwe partij'; if (as === 'train') drawModes(); if (as !== 'loaded') $('setupMsg').textContent = ''; formatText(); show('create'); }
   const closeCreate = () => { if (how === 'online') { keepForm(); show('friends'); friends.peer(); return; } if (how === 'loaded') { game = null; offerResume(); } how = ''; show('setup'); };
   $('goTrain').onclick = () => openCreate('train');
   // Kaart per trainingsspel, met je record.
@@ -932,7 +959,7 @@
   $('installClose').onclick = () => $('installBox').close();
   // Sets en legs kiezen.
   function formatText() {
-    const f = $('form').elements, sets = +f.sets.value, legs = +f.legs.value, n = (v, one, many) => v === 1 ? 'één ' + one : v + ' ' + many, two = how === 'online' || f.vs.value !== 'alone', own = botLevel();
+    const f = $('form').elements, sets = +f.sets.value, legs = +f.legs.value, n = (v, one, many) => v === 1 ? 'één ' + one : v + ' ' + many, two = how === 'online' || f.vs.value !== 'alone', own = botLevel(); $('create').classList.toggle('ck', f.start.value === 'cricket');
     $('friendRow').hidden = f.vs.value !== 'friend'; $('botRow').hidden = f.vs.value !== 'bot'; $('botNum').textContent = f.bot.value; $('botLess').disabled = +f.bot.value <= Bot.MIN; $('botMore').disabled = +f.bot.value >= Bot.MAX;
     $('botMe').hidden = f.vs.value !== 'bot' || !own || own === +f.bot.value; $('botMe').textContent = `Net zo goed als jij: ${own}`;
     for (const k of ['sets', 'legs']) { $(k + 'Num').textContent = f[k].value; $(k + 'Less').disabled = +f[k].value <= 1; $(k + 'More').disabled = +f[k].value >= MOST[k]; }
@@ -944,7 +971,7 @@
   function botLevel() { const list = mine.store.games().slice(0, 10).map(o => o.game); return list.length < 3 ? 0 : Math.max(Bot.MIN, Math.min(Bot.MAX, Math.round(Stats.all(list).avg))); }
   const setBot = v => { $('form').elements.bot.value = Math.max(Bot.MIN, Math.min(Bot.MAX, v)); formatText(); };
   $('botLess').onclick = () => setBot(Math.ceil(+$('form').elements.bot.value / 5) * 5 - 5); $('botMore').onclick = () => setBot(Math.floor(+$('form').elements.bot.value / 5) * 5 + 5); $('botMe').onclick = () => setBot(botLevel());
-  for (const i of document.querySelectorAll('[name=vs]')) i.onchange = formatText;
+  for (const i of document.querySelectorAll('[name=vs], [name=start]')) i.onchange = formatText;
   let keptMode = 'rond';
   // Keuzes onthouden.
   function keepForm() { const f = $('form').elements; try { localStorage.setItem('trebleye-keuzes', JSON.stringify({ start: f.start.value, sets: f.sets.value, legs: f.legs.value, p1: f.p1.value, p2: f.p2.value, vs: f.vs.value, bot: f.bot.value, mode: (f.mode || {}).value || keptMode, auto: f.auto.checked, double: f.double.checked, caller: f.speak.checked, thud: f.thud.checked })); } catch (e) { /* geen opslag */ } }
@@ -954,9 +981,9 @@
   } catch (e) { /* geen opslag */ }
   $('calAuto').checked = $('auto').checked;
   function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && (s.turns.some(t => t.darts.length) || s.match && s.match.done.length)); return s; }
-  $('resume').onclick = () => { game = Training.load(offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; openCreate('loaded'); $('setupMsg').textContent = `${game.mode ? game.title : game.players.join(' tegen ') + ', ' + game.start}. Je gaat verder waar je was.`; $('setupMsg').classList.remove('warn'); };
+  $('resume').onclick = () => { game = Training.load(offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; openCreate('loaded'); $('setupMsg').textContent = `${game.mode ? game.title : game.players.join(' tegen ') + ', ' + (game.kind ? 'Cricket' : game.start)}. Je gaat verder waar je was.`; $('setupMsg').classList.remove('warn'); };
   const mine = Mine({ $, el, show, drawHeat, named: name => { if (/^(Speler 1)?$/.test($('p1').value.trim())) $('p1').value = name; } });
-  const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
+  const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value || 501, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
   addEventListener('pagehide', () => { if (duel) { duel.line.send('bye', {}); if (duel.saving) duel.flush(); } });
   formatText(); offerResume(); drawBoards(true);
   if (document.fonts) document.fonts.load('600 30px Archivo').then(() => drawBoards(false)).catch(() => {});

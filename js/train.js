@@ -1,6 +1,6 @@
 // Trainingsspellen. Ze werken als een gewoon potje van één speler, dus de camera, verbeteren en terugnemen gaan vanzelf goed.
 (function (root) {
-  const node = typeof module !== 'undefined', Game = node ? require('./game.js') : root.Game;
+  const node = typeof module !== 'undefined', Game = node ? require('./game.js') : root.Game, { Cricket } = node ? require('./cricket.js') : root.Crickets;
   const RING = [...Array(20).keys()].map(i => i + 1).concat(25);
   const MODES = {
     rond: { title: 'Rond het bord', text: 'Gooi van 1 tot en met 20 en dan de bull. Elk vak van het getal telt.', unit: 'darts', low: true },
@@ -10,7 +10,7 @@
   const ROUNDS = 10, FROM = 121;
   class Train extends Game {
     constructor({ mode = 'rond', players = ['Speler 1'] } = {}) { super({ start: 0, players, doubleOut: true }); this.mode = mode; }
-    static load(o) { return Object.assign(o.mode ? new Train(o) : new Game(), o); }
+    static load(o) { return Object.assign(o.mode ? new Train(o) : o.kind === 'cricket' ? new Cricket(o) : new Game(), o); }
     get title() { return MODES[this.mode].title; }
     state() {
       const o = { rond: around, dubbel: hunt, ladder }[this.mode](this.turns), t = o.turn;
