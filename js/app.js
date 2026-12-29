@@ -337,6 +337,7 @@
     if (!game) game = newGame(); how = '';
     if (duel) { duel.on = true; duel.setCam(true); }
     show('play'); render();
+    opening();
     say(paused ? 'Klaar. Haal de darts uit het bord en tik op Bord is leeg.' : myTurn() ? 'Gooi maar. Ik kijk mee.' : `${other()} gooit. Jij bent zo.`, paused);
     if (source.kind === 'file') await video.play();
     if (source.play) source.play();
@@ -381,9 +382,10 @@
       e = { ...e, n: hit.n, m: hit.m, sure: e.sure && hit.margin > 2 };
       if (!game.add({ id: e.id, n: e.n, m: e.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure })) return;
       if (thud && !e.late) Sound.land(e);
+      if (thud && !e.sure) setTimeout(() => Sound.cue('twijfel'), 420);
       const s = game.state();
       say(e.late ? `Verstopte dart gevonden: ${Board.label(e)}` : e.sure ? `Gezien: ${Board.label(e)}` : `Ik twijfel over ${Board.label(e)}. Tik erop als het niet klopt.`, !e.sure);
-      if (s.turn.over) finishTurn(s);
+      if (s.turn.over) finishTurn(s); else if (!e.late) name(e);
       // Een dart die half verstopt zit, is pas goed te meten als er een andere weg is.
       if (!e.late && !e.clear && !e.sure) vague.add(e.id);
       if (s.turn.over && !s.turn.bust && s.winner === null && peek()) say(`${peek()} zit half verstopt. Haal eerst een andere dart eruit en stap even opzij, dan meet ik opnieuw.`, true);
@@ -395,7 +397,7 @@
       game.replace(i, { id: e.id, n: hit.n, m: hit.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure });
       say(Board.label(hit) !== was ? `Nu beter te zien: ${was} is ${Board.label(hit)} geworden.` : `Nagemeten: ${was} klopt.`);
     } else if (e.type === 'removing') say(peek() ? `Ik meet ${peek()} opnieuw. Stap even opzij.` : 'Darts worden eruit gehaald.', !!peek());
-    else if (e.type === 'cleared') { vague.clear(); if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say(!myTurn() ? `${other()} gooit.` : 'Bord leeg. Volgende beurt.'); }
+    else if (e.type === 'cleared') { vague.clear(); if (thud) Sound.cue('leeg'); Sound.hush(); if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say(!myTurn() ? `${other()} gooit.` : 'Bord leeg. Volgende beurt.'); }
     else if (e.type === 'blocked') {
       if (game.turn.darts.length) say('Er staat iets in beeld of het licht is anders. Ik wacht even.', true); else rebuild();
     }
@@ -498,7 +500,7 @@
     if (document.querySelector('dialog[open]') || document.hidden) return plan(500);
     if (g.state().turn.over) { nextTurn(); say('Jij bent aan de beurt.'); return render(); }
     const d = botDart(), s = g.state(); if (thud) Sound.land(d);
-    say(''); if (s.turn.over) finishTurn(s); render(); if (s.winner !== null) countNext();
+    say(''); if (s.turn.over) finishTurn(s); else name(d); render(); if (s.winner !== null) countNext();
   }
   function plan(ms) { const g = game; stopBot(); botWait = setTimeout(() => botStep(g), ms); }
   function playBot() { if (botTurn() && !botWait && game.state().winner === null) { const n = game.turn.darts.length; plan(n === 0 ? 1300 : game.state().turn.over ? 1700 : 750 + Math.random() * 450); } }
@@ -616,7 +618,7 @@
   let auto = 0;
   const nextText = at => at.kind === 'set' ? 'Volgende set' : 'Volgende leg';
   function stopCount() { clearInterval(auto); auto = 0; }
-  function nextLeg() { stopCount(); $('won').close(); game = dress(game.follow()); wasLeft = []; theirPic = false; say(!duel && !game.bot ? 'Volgende leg. Gooi maar.' : myTurn() ? 'Volgende leg. Jij begint.' : `Volgende leg. ${other()} begint.`); render(); }
+  function nextLeg() { stopCount(); $('won').close(); game = dress(game.follow()); wasLeft = []; theirPic = false; opening(); say(!duel && !game.bot ? 'Volgende leg. Gooi maar.' : myTurn() ? 'Volgende leg. Jij begint.' : `Volgende leg. ${other()} begint.`); render(); }
   // Darts uit het bord na een gewonnen leg: de volgende begint vanzelf, tenzij je iets aantikt.
   function countNext() {
     const s = game.state(), at = game.score(s.winner); if (at.over || auto) return;
@@ -632,12 +634,33 @@
     callTurn(s, .5);
   }
   // De caller roept de beurt. Zonder stempakket valt hij terug op de Engelse stem van het toestel.
+  // Wat de caller en het publiek doen: aan of uit staat op dit toestel bewaard.
+  const wants = id => $(id).checked;
+  // Elke dart bij naam. De laatste van een beurt niet: dan komt de score.
+  function name(d) { if (speak && wants('each')) Sound.call([d.m ? `${d.m}x${d.n}` : 'miss'], .25); }
+  // Begin van een leg: "First leg, game on!"
+  let opened = '';
+  function opening() {
+    if (!speak || !game || game.mode || game.state().winner !== null || game.turns.some(t => t.darts.length)) return;
+    const m = game.match, at = game.score(null), id = `${game.id} ${at.set} ${at.leg}`; if (id === opened) return; opened = id;
+    const last = game.players.length > 1 && m.legs > 1 && at.legs.every(n => n === m.legs - 1) && (m.sets === 1 || at.sets.every(n => n === m.sets - 1));
+    const go = () => Sound.call([last ? 'last' : m.legs * m.sets > 1 && at.leg < 12 ? 'l' + at.leg : 'on'], .5); const ready = Sound.load(); if (ready) ready.then(go);
+  }
+  function applaud(s, wait) {
+    if (!wants('crowd') || (game.mode && game.mode !== 'ladder')) return;
+    const sum = s.turn.sum, won = game.mode ? s.turn.out : s.winner !== null;
+    if (won) return Sound.cheer(game.mode || game.score(s.winner).over || sum >= 100 && !game.kind ? 'zaal' : 'juich', wait + (sum >= 100 && !game.kind && !game.mode ? 3 : 1.1));
+    if (s.turn.bust) return Sound.cheer('oh', wait);
+    const big = game.kind ? [5, 7, 9] : [100, 140, 180];
+    if (sum >= big[0]) Sound.cheer(sum >= big[2] ? 'zaal' : sum >= big[1] ? 'juich' : 'klap', wait + (sum >= big[2] ? 1.1 : .9));
+  }
   function callTurn(s, wait) {
-    shout(s);
+    shout(s); applaud(s, wait);
     if (game.kind && s.winner === null && speak && s.turn.points) { Sound.call([String(s.turn.points)], wait); return; }
     if (!speak || (game.kind && s.winner === null) || (game.mode && game.mode !== 'ladder')) return;
     const key = game.mode ? (s.turn.out ? 'leg' : s.turn.bust ? 'bust' : String(s.turn.sum)) : s.winner !== null ? game.score(s.winner).kind : s.turn.bust ? 'bust' : String(s.turn.sum);
-    if (Sound.call([key], wait) || !window.speechSynthesis || (navigator.audioSession && $('music').checked)) return; // de stem van de iPhone zelf zou de muziek stoppen
+    // Een hoge finish wordt eerst als score geroepen, net als op tv.
+    if (Sound.call(s.winner !== null && !game.kind && !game.mode && s.turn.sum >= 100 ? [String(s.turn.sum), key] : [key], wait) || !window.speechSynthesis || (navigator.audioSession && $('music').checked)) return; // de stem van de iPhone zelf zou de muziek stoppen
     const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', leg: 'Game shot, and the leg!', set: 'Game shot, and the set!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
 
@@ -908,7 +931,7 @@
   $('useVideo').onclick = () => $('file').click();
   $('file').onchange = e => { if (e.target.files[0]) useFile(e.target.files[0]); e.target.value = ''; };
   $('useDemo').onclick = useDemo;
-  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op een leeg vak om een dart in te voeren.' : `${other()} gooit. Jij bent zo.`); };
+  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); opening(); say(myTurn() ? 'Tik op een leeg vak om een dart in te voeren.' : `${other()} gooit. Jij bent zo.`); };
   $('useNone').onclick = $('frHand').onclick = byHand; $('frCamera').onclick = useCamera;
   $('calOk').onclick = start;
   $('calBack').onclick = () => { if (duel && !duel.on) { stopSource(); return show('friends'); } if (game && how !== 'loaded') return start(); stopSource(); openCreate(); };
@@ -930,13 +953,17 @@
   $('eyeIn').onclick = () => zoomEye(1.5); $('eyeOut').onclick = () => zoomEye(1 / 1.5); $('eyeFit').onclick = () => { eye.own = false; };
   $('nearIn').onclick = () => zoomNear(1.5); $('nearOut').onclick = () => zoomNear(1 / 1.5);
   // ---------- geluid ----------
-  document.addEventListener('click', () => { Sound.unlock(); if ($('speak').checked) Sound.load(); }, true);
+  document.addEventListener('click', () => { Sound.unlock(); if ($('speak').checked) Sound.load(); if ($('thud').checked || $('crowd').checked) Sound.loadFx(); }, true);
+  for (const id of ['each', 'crowd']) { try { const v = localStorage.getItem('trebleye-' + id); if (v) $(id).checked = v === '1'; } catch (e) { /* geen opslag */ } }
+  const keep = e => { try { localStorage.setItem('trebleye-' + e.target.id, e.target.checked ? '1' : '0'); } catch (x) { /* geen opslag */ } };
+  $('each').onchange = e => { keep(e); if (e.target.checked && Sound.load()) Sound.load().then(() => Sound.call(['3x20'])); };
+  $('crowd').onchange = e => { keep(e); const r = e.target.checked ? Sound.loadFx() : Sound.hush(); if (r) r.then(() => Sound.cheer('juich')); };
   $('speak').onchange = e => { speak = e.target.checked; if (speak && Sound.load()) Sound.load().then(() => Sound.call(['180'])); };
   $('musicRow').hidden = !navigator.audioSession;
   try { $('music').checked = localStorage.getItem('trebleye-muziek') !== '0'; } catch (e) { /* geen opslag */ }
   Sound.mix($('music').checked);
   $('music').onchange = e => { Sound.mix(e.target.checked); try { localStorage.setItem('trebleye-muziek', e.target.checked ? '1' : '0'); } catch (x) { /* geen opslag */ } };
-  $('thud').onchange = e => { thud = e.target.checked; if (thud) setTimeout(() => Sound.land({ n: 20, m: 3 }), 60); };
+  $('thud').onchange = e => { thud = e.target.checked; const r = thud && Sound.loadFx(); if (r) r.then(() => { Sound.land({ n: 20, m: 1 }); setTimeout(() => Sound.land({ n: 20, m: 3 }), 450); }); };
   // ---------- als app op het beginscherm ----------
   if ('serviceWorker' in navigator && self === top) {
     const sw = navigator.serviceWorker; let had = !!sw.controller, fresh = false;

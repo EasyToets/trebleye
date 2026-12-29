@@ -32,14 +32,38 @@
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
     s.connect(f); f.connect(env(t, peak, len)); s.start(t);
   }
-  // Doffe tik in sisal. Triple, dubbel en bull krijgen er een heldere tik van de draad bij; mis klinkt als hout.
+  // De geluiden uit app/effecten.*: treffers, publiek en de seintjes. Alles wordt meteen uitgepakt, want een treffer mag niet te laat komen.
+  let fx = null, fxBusy = null; const lastOf = {};
+  function loadFx() {
+    if (!ctx || fxBusy) return fxBusy;
+    fxBusy = Promise.all([fetch('app/effecten.json').then(r => r.json()), fetch('app/effecten.bin').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })])
+      .then(async ([m, b]) => { const got = {}; await Promise.all(Object.keys(m).map(n => new Promise((ok, no) => ctx.decodeAudioData(b.slice(m[n][0], m[n][0] + m[n][1]), ok, no)).then(a => { got[n] = a; }))); fx = got; }).catch(() => { fxBusy = null; });
+    return fxBusy;
+  }
+  // Kiest steeds een andere uitvoering: naam, naam~2, naam~3. Twee keer dezelfde na elkaar klinkt als een machine.
+  function pick(all, name) {
+    const list = Object.keys(all).filter(n => n === name || n.startsWith(name + '~')), rest = list.length > 1 ? list.filter(n => n !== lastOf[name]) : list;
+    return lastOf[name] = rest[Math.random() * rest.length | 0];
+  }
+  function play(name, gain, wait, pan, rate) {
+    const n = fx && ctx && ctx.state === 'running' && pick(fx, name); if (!n) return null;
+    const s = ctx.createBufferSource(), g = ctx.createGain(); let end = g; s.buffer = fx[n]; s.playbackRate.value = rate || 1; g.gain.value = gain; s.connect(g);
+    if (pan && ctx.createStereoPanner) { end = ctx.createStereoPanner(); end.pan.value = pan; g.connect(end); }
+    end.connect(out); s.start(ctx.currentTime + (wait || 0)); return { s, g };
+  }
+  // Een dart in het bord: sisal, draad bij een dubbel of triple, bull, of naast het bord. Links geraakt klinkt ook iets links.
   function land(d) {
     if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime + .01, v = .92 + Math.random() * .16;
-    if (!d.m) { tone(t, 320 * v, 170, .11, .6, 'triangle'); hiss(t, 900, 1.5, .06, .5); return; }
-    hiss(t, 2600 * v, .8, .022, .9); tone(t, 190 * v, 72, .13, 1); hiss(t + .004, 420 * v, 1.2, .07, .8);
-    if (d.m > 1 || d.n === 25) { const f = d.n === 25 ? 1500 : d.m === 3 ? 1250 : 1000; tone(t + .012, f, f * .99, .28, .16); tone(t + .012, f * 2.76, f * 2.7, .16, .07); }
+    if (play(!d.m ? 'mis' : d.n === 25 ? 'bull' : d.m > 1 ? 'draad' : 'raak', .85 + Math.random() * .15, 0, Math.max(-.5, Math.min(.5, (d.x || 0) / 300)), .96 + Math.random() * .08)) return;
+    const t = ctx.currentTime + .01; tone(t, 320, 150, .11, .6, 'triangle'); hiss(t, 1400, 1, .05, .7); // nog niet geladen
   }
+  // Het publiek. Er klinkt er steeds een: een nieuwe laat de vorige wegsterven.
+  let crowd = null;
+  function cheer(name, wait) {
+    hush(); crowd = play(name, .55, wait);
+  }
+  function hush() { if (crowd && ctx) { crowd.g.gain.setTargetAtTime(0, ctx.currentTime, .25); crowd = null; } }
+  const cue = name => play(name, 1);
   // Roept stukjes achter elkaar, bijvoorbeeld ['180'] of ['game', 'match']. Geeft false als er geen stem is.
   function call(names, wait) {
     if (!pack || !ctx || ctx.state !== 'running') return false;
@@ -47,12 +71,12 @@
     for (const s of talking) try { s.stop(); } catch (e) { /* al klaar */ }
     talking = [];
     // Elk stukje is een los geluidje in het pakket en wordt pas uitgepakt als het nodig is.
-    Promise.all(names.filter(n => map[n]).map(n => new Promise((ok, no) => ctx.decodeAudioData(pack.slice(map[n][0], map[n][0] + map[n][1]), ok, no)))).then(all => {
+    Promise.all(names.filter(n => map[n]).map(n => pick(map, n)).map(n => new Promise((ok, no) => ctx.decodeAudioData(pack.slice(map[n][0], map[n][0] + map[n][1]), ok, no)))).then(all => {
       if (me !== turn) return;
       let t = Math.max(at, ctx.currentTime + .02);
       for (const b of all) { const s = ctx.createBufferSource(); s.buffer = b; s.connect(out); s.start(t); talking.push(s); t += b.duration; }
     }).catch(() => {});
     return true;
   }
-  root.Sound = { mix, unlock, load, land, call };
+  root.Sound = { mix, unlock, load, loadFx, land, cheer, hush, cue, call };
 })(this);
