@@ -697,6 +697,18 @@
   let offer = null;
   $('install').hidden = asApp || self !== top || !/iPhone|iPad/.test(navigator.userAgent);
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; $('install').hidden = false; });
+  // Volledig scherm: waar de browser het kan met een tik, op een iPhone alleen via het beginscherm.
+  const root = document.documentElement, goFull = root.requestFullscreen || root.webkitRequestFullscreen, isFull = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const canFull = !!goFull && (document.fullscreenEnabled || document.webkitFullscreenEnabled), iPhone = /iPhone/.test(navigator.userAgent);
+  const fullText = () => { const t = isFull() ? 'Volledig scherm uit' : 'Volledig scherm'; $('full').querySelector('span').textContent = $('menuFull').textContent = t; };
+  $('full').hidden = $('menuFull').hidden = asApp || !(canFull || iPhone);
+  if (iPhone) $('install').hidden = true;
+  const toggleFull = async () => {
+    if (isFull()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    try { if (!canFull) throw 0; await goFull.call(root, { navigationUI: 'hide' }); } catch { if (iPhone) $('installBox').showModal(); }
+  };
+  $('full').onclick = toggleFull; $('menuFull').onclick = () => { $('menu').close(); toggleFull(); };
+  for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, fullText);
   addEventListener('appinstalled', () => { $('install').hidden = true; });
   $('install').onclick = () => { if (offer) { offer.prompt(); offer = null; $('install').hidden = true; } else $('installBox').showModal(); };
   $('installClose').onclick = () => $('installBox').close();

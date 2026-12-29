@@ -1,5 +1,5 @@
 // Laat de app ook zonder internet werken. Eerst het net, dus een nieuwe versie komt vanzelf door; lukt dat niet, dan de bewaarde kopie.
-const CACHE = 'trebleye-7';
+const CACHE = 'trebleye-8';
 const FILES = ['./', 'style.css', 'app.webmanifest', 'app/icoon-180.png', 'app/icoon-192.png', 'app/caller.json', 'app/caller.mp3', ...['board', 'calibrate', 'learn', 'tracker', 'detector', 'game', 'sim', 'draw', 'sound', 'config', 'stats', 'store', 'mine', 'app'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('trebleye-') && n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
