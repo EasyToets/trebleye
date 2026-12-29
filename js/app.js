@@ -798,7 +798,16 @@
   $('speak').onchange = e => { speak = e.target.checked; if (speak && Sound.load()) Sound.load().then(() => Sound.call(['180'])); };
   $('thud').onchange = e => { thud = e.target.checked; if (thud) setTimeout(() => Sound.land({ n: 20, m: 3 }), 60); };
   // ---------- als app op het beginscherm ----------
-  if ('serviceWorker' in navigator && self === top) navigator.serviceWorker.register('sw.js').catch(() => { /* kan hier niet, de app werkt gewoon door */ });
+  if ('serviceWorker' in navigator && self === top) {
+    const sw = navigator.serviceWorker; let had = !!sw.controller, fresh = false;
+    // Nieuwe versie binnen: opnieuw laden zodra je op het beginscherm staat, nooit tijdens een potje.
+    const swap = () => { if (fresh && !game && !duel && !$('setup').hidden && !document.querySelector('dialog[open]')) location.reload(); };
+    sw.addEventListener('controllerchange', () => { fresh = had; had = true; swap(); });
+    sw.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.hidden) return; swap(); reg.update().catch(() => {}); });
+      setInterval(swap, 5000);
+    }).catch(() => { /* kan hier niet, de app werkt gewoon door */ });
+  }
   const asApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   let offer = null;
   $('install').hidden = asApp || self !== top || !/iPhone|iPad/.test(navigator.userAgent);
