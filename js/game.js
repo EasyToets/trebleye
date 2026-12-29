@@ -1,7 +1,8 @@
 // X01-telling. Alles wordt steeds herberekend uit de gegooide darts, dus verbeteren en terugdraaien klopt altijd.
 (function (root) {
   class Game {
-    constructor({ start = 501, players = ['Speler 1'], doubleOut = true, first = 0, match = null } = {}) {
+    constructor({ start = 501, players = ['Speler 1'], doubleOut = true, first = 0, match = null, bot = 0 } = {}) {
+      if (bot) this.bot = bot; // gemiddelde van de bot, die is altijd speler 2
       Object.assign(this, { start, players, doubleOut, match: match || { sets: 1, legs: 1, first, done: [], sums: [] }, turns: [{ p: first, darts: [] }] });
     }
     get turn() { return this.turns[this.turns.length - 1]; }
@@ -44,14 +45,14 @@
     // De volgende leg. Per leg en per set begint een ander.
     follow() {
       const s = this.state(), done = [...this.match.done, s.winner], sums = s.players.map((p, i) => { const a = this.match.sums[i] || [0, 0]; return [a[0] + p.scored, a[1] + p.thrown]; });
-      const g = new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, match: { ...this.match, done, sums } }), at = g.score(null);
+      const g = new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, bot: this.bot, match: { ...this.match, done, sums } }), at = g.score(null);
       g.turns[0].p = (this.match.first + at.set + at.leg - 2) % this.players.length;
       return g;
     }
     // Dezelfde partij opnieuw; nu begint de ander.
     again() {
       const m = this.match, first = (m.first + 1) % this.players.length;
-      return new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [], no: (m.no || 0) + 1 } });
+      return new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, bot: this.bot, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [], no: (m.no || 0) + 1 } });
     }
     add(dart) {
       if (this.state().turn.over) return false;

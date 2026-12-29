@@ -26,7 +26,8 @@
       const all = store.games(), list = all.filter(o => !only || o.game.start === only), t = Stats.all(list.map(o => o.game)), u = store.user;
       $('statsNote').textContent = store.state || (store.online && !u && all.length ? 'Deze potjes staan alleen op dit toestel. Log in om ze te bewaren.' : '');
       $('statsKinds').replaceChildren(...[0, 301, 501, 701].map(k => { const b = el('button', '', k || 'Alles'); b.setAttribute('aria-pressed', only === k); b.onclick = () => { only = k; most = 20; stats(); }; return b; }));
-      $('statsEmpty').hidden = !!list.length; $('statsAll').hidden = !list.length || page !== 0; $('statsGames').hidden = !list.length || page !== 1;
+      training(); for (const i of ['statsKinds', 'statsNote']) $(i).hidden = page === 2;
+      $('statsEmpty').hidden = !!list.length || page === 2; $('statsAll').hidden = !list.length || page !== 0; $('statsGames').hidden = !list.length || page !== 1;
       [...$('statsTabs').children].forEach((b, i) => { b.setAttribute('aria-pressed', page === i); b.onclick = () => { page = i; stats(); }; });
       $('statsEmpty').querySelector('p').textContent = all.length ? 'Nog geen uitgegooide potjes met deze startscore.' : 'Zodra een potje uit is, zie je hier je gemiddelde, je records en waar je darts landen.';
       if (!list.length) return;
@@ -35,7 +36,7 @@
       const five = Stats.all(list.slice(0, 5).map(o => o.game)), rest = list.length >= 10 ? Stats.all(list.slice(5).map(o => o.game)) : null, d = rest ? five.avg - rest.avg : 0;
       $('avgForm').textContent = rest ? `Laatste vijf potjes: ${nr(five.avg)}, ${Math.abs(d) < .05 ? 'gelijk aan' : nr(Math.abs(d)) + (d > 0 ? ' hoger dan' : ' lager dan')} daarvoor` : `Over ${list.length} ${list.length === 1 ? 'potje' : 'potjes'}`;
       chart(list.slice(0, 30).reverse(), t.each.slice(0, 30).reverse());
-      const facts = [['Eerste negen darts', nr(t.first9)], ['Beste potje', nr(t.top)], ['Hoogste beurt', t.best], ['Hoogste finish', t.out || '–'], ['Dubbels raak', t.tries ? Math.round(t.hits / t.tries * 100) + '%' : '–'], ['Gewonnen van ander', t.versus ? `${t.wins} van ${t.versus}` : '–']];
+      const facts = [['Eerste negen darts', nr(t.first9)], ['Beste potje', nr(t.top)], ['Hoogste beurt', t.best], ['Hoogste finish', t.out || '–'], ['Dubbels raak', t.tries ? Math.round(t.hits / t.tries * 100) + '%' : '–'], ['Gewonnen van ander', t.versus ? `${t.wins} van ${t.versus}` : '–'], ...(t.bots ? [['Gewonnen van bot', `${t.botWins} van ${t.bots}`], ['180 gegooid', t.c180]] : [])];
       $('facts').replaceChildren(...facts.map(([k, v]) => { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); return f; }));
       if (page === 0) { drawHeat('statsHeat', t.darts); where(t.darts); spread(t.turns); doubles(t.doubles); }
       $('games').replaceChildren(...list.slice(0, most).map((o, i) => {
@@ -44,6 +45,17 @@
         b.append(left, el('strong', '', nr(e.avg))); b.onclick = () => details(o); return b;
       }));
       $('gamesMore').hidden = list.length <= most;
+    }
+    // Records per trainingsspel, met je laatste keren als staafjes.
+    function training() {
+      $('statsTrain').hidden = page !== 2; if (page !== 2) return;
+      $('statsTrain').replaceChildren(...Object.entries(Training.MODES).map(([k, m]) => {
+        const rows = store.trainings(k), box = el('section'), last = rows.slice(0, 10).reverse(), top = Math.max(1, ...last.map(r => r.game.score)); box.append(el('h2', '', m.title));
+        if (!rows.length) { box.append(el('p', 'small', 'Nog niet gespeeld.')); return box; }
+        const f = el('dl'); for (const [a, b] of [['Record', Training.best(k, rows.map(r => r.game))], ['Laatste keer', rows[0].game.score], ['Gespeeld', rows.length]]) { const d = el('div'); d.append(el('dt', '', a), el('dd', '', b)); f.append(d); }
+        const bars = el('div', 'tries'); bars.setAttribute('aria-hidden', 'true'); for (const r of last) { const b = el('i'); b.style.height = Math.max(4, Math.max(0, r.game.score) / top * 56) + 'px'; bars.append(b); }
+        box.append(f, ...(last.length > 1 ? [bars] : []), el('p', 'small', m.unit === 'darts' ? 'In darts: minder is beter.' : m.unit === 'punten' ? 'In punten, 1437 is het hoogst.' : 'Je hoogste finish.')); return box;
+      }));
     }
     // Welke vakken raak je het vaakst?
     function where(darts) {
@@ -120,7 +132,7 @@
     $('accNo').onclick = () => { $('accSure').hidden = true; $('accDrop').hidden = false; };
     $('accYes').onclick = async () => { try { await store.deleteAccount(); $('account').close(); } catch (x) { note(x.message); } };
     $('accClose').onclick = () => $('account').close();
-    $('login').onclick = () => openAccount(!store.games().some(o => o.owner));
+    $('login').onclick = () => openAccount(!store.own().some(o => o.owner));
     $('me').onclick = () => { open = true; page = 0; most = 20; show('stats'); stats(); store.sync(); };
     $('statsBack').onclick = () => { open = false; show('setup'); };
     $('statsPlay').onclick = () => { open = false; $('goPlay').click(); };
@@ -141,7 +153,7 @@
       // Uit = bewaren. Verbeter je daarna de score en is het toch niet uit, dan gaat het potje weer weg.
       keep(game, done) {
         if (game.demo || !game.id) return true;
-        if (done) { const ok = store.put(Stats.pack(game)); game.kept = true; soon(); return ok; }
+        if (done) { const ok = store.put(game.mode ? Training.pack(game) : Stats.pack(game)); game.kept = true; soon(); return ok; }
         if (game.kept) { store.remove(game.id); game.kept = false; soon(); }
         return true;
       }, store, account: openAccount, hook: f => { hook = f; }

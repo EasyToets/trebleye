@@ -44,7 +44,8 @@
   <div class="home">
     <button type="button" id="resume" hidden>Vorige partij hervatten</button>
     <div class="mine"><button type="button" id="me"><span class="top"><b></b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></span><span id="meFacts"></span></button><button type="button" id="login" hidden>Inloggen</button></div>
-    <button type="button" id="goPlay" class="tile"><b>Speel nu</b><small>Alleen of samen aan één bord</small></button>
+    <button type="button" id="goPlay" class="tile"><b>Speel nu</b><small>Alleen, met een vriend of een bot</small></button>
+    <button type="button" id="goTrain" class="tile"><b>Training</b><small>Drie spellen, met je eigen records</small></button>
     <button type="button" id="goOnline" class="tile" hidden><b>Speel online</b><small></small></button>
     <div class="list links">
       <button type="button" id="full" hidden><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg><span>Volledig scherm</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
@@ -57,15 +58,24 @@
 <main id="create" class="view" hidden>
   <header><button type="button" id="createBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="createTitle">Nieuwe partij</h2><span class="icon"></span></header>
   <form id="form">
+    <fieldset id="modes"><legend>Kies een spel</legend></fieldset>
     <fieldset class="seg">
       <legend>Startscore</legend>
       <label><input type="radio" name="start" value="301"><span>301</span></label>
       <label><input type="radio" name="start" value="501" checked><span>501</span></label>
       <label><input type="radio" name="start" value="701"><span>701</span></label>
     </fieldset>
+    <fieldset class="seg vs">
+      <legend>Tegen wie</legend>
+      <label><input type="radio" name="vs" value="alone" checked><span>Alleen</span></label>
+      <label><input type="radio" name="vs" value="friend"><span>Vriend</span></label>
+      <label><input type="radio" name="vs" value="bot"><span>Bot</span></label>
+    </fieldset>
     <div class="names">
-      <label>Speler 1 (jij) <input id="p1" name="p1" value="Speler 1" maxlength="16" autocomplete="off"></label>
-      <label>Speler 2 <input id="p2" name="p2" placeholder="Leeg = alleen" maxlength="16" autocomplete="off"></label>
+      <label>Jouw naam <input id="p1" name="p1" value="Speler 1" maxlength="16" autocomplete="off"></label>
+      <label id="friendRow">Naam van je vriend <input id="p2" name="p2" placeholder="Speler 2" maxlength="16" autocomplete="off"></label>
+      <div id="botRow" class="step"><span id="botLabel">Bot gooit gemiddeld</span><div role="group" aria-labelledby="botLabel"><button type="button" id="botLess" aria-label="Zwakkere bot">−</button><b id="botNum" aria-live="polite">45</b><button type="button" id="botMore" aria-label="Sterkere bot">+</button></div><input type="hidden" name="bot" value="45"></div>
+      <button type="button" id="botMe" hidden></button>
     </div>
     <div class="format">
       <div class="step"><span id="setsLabel">Sets</span><div role="group" aria-labelledby="setsLabel"><button type="button" id="setsLess" aria-label="Minder sets">−</button><b id="setsNum" aria-live="polite">1</b><button type="button" id="setsMore" aria-label="Meer sets">+</button></div><input type="hidden" name="sets" value="1"></div>
@@ -89,7 +99,7 @@
 
 <main id="stats" class="view" hidden>
   <header><button id="statsBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Jouw statistieken</h2><span class="icon"></span></header>
-  <div id="statsTabs" class="under" role="group" aria-label="Onderdeel"><button aria-pressed="true">Overzicht</button><button aria-pressed="false">Potjes</button></div>
+  <div id="statsTabs" class="under" role="group" aria-label="Onderdeel"><button aria-pressed="true">Overzicht</button><button aria-pressed="false">Potjes</button><button aria-pressed="false">Training</button></div>
   <div id="statsKinds" class="chips" role="group" aria-label="Startscore"></div>
   <p id="statsNote" class="msg" role="status"></p>
   <div id="statsEmpty"><h2>Nog geen potjes</h2><p></p><button id="statsPlay" class="primary big">Gooi een potje</button></div>
@@ -101,6 +111,7 @@
     <section id="spread"></section>
     <section id="doubles"></section>
   </div>
+  <div id="statsTrain" hidden></div>
   <section id="statsGames" class="played"><div id="games" class="list"></div><button id="gamesMore">Meer potjes</button></section>
 </main>
 
@@ -245,6 +256,8 @@
 <script src="js/tracker.js"></script>
 <script src="js/detector.js"></script>
 <script src="js/game.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/train.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/draw.js"></script>
 <script src="js/sound.js"></script>

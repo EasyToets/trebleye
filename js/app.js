@@ -337,7 +337,7 @@
     if (!game) game = newGame(); how = '';
     if (duel) { duel.on = true; duel.setCam(true); }
     show('play'); render();
-    say(paused ? 'Klaar. Haal de darts uit het bord en tik op Bord is leeg.' : myTurn() ? 'Gooi maar. Ik kijk mee.' : `${duel.other} gooit. Jij bent zo.`, paused);
+    say(paused ? 'Klaar. Haal de darts uit het bord en tik op Bord is leeg.' : myTurn() ? 'Gooi maar. Ik kijk mee.' : `${other()} gooit. Jij bent zo.`, paused);
     if (source.kind === 'file') await video.play();
     if (source.play) source.play();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {});
@@ -371,6 +371,7 @@
     if (e.type === 'dart' && auto) nextLeg();
     lastHit = performance.now();
     // De ander is aan de beurt: wat er nu in jouw bord komt telt niet mee.
+    if (e.type === 'dart' && botTurn()) rushBot(); // jij gooit al: de bot maakt zijn beurt meteen af
     if (!myTurn()) { if (e.type === 'cleared' ? view.drift > 4 : e.type === 'blocked') rebuild(); return; }
     if (e.type === 'dart') {
       const x = e.x + shift.x, y = e.y + shift.y, hit = Board.scoreAt(x, y);
@@ -387,7 +388,7 @@
       game.replace(i, { id: e.id, n: hit.n, m: hit.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure });
       if (Board.label(hit) !== was) say(`Nu beter te zien: ${was} is ${Board.label(hit)} geworden.`);
     } else if (e.type === 'removing') say('Darts worden eruit gehaald.');
-    else if (e.type === 'cleared') { if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say(duel ? `${duel.other} gooit.` : 'Bord leeg. Volgende beurt.'); }
+    else if (e.type === 'cleared') { if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say(!myTurn() ? `${other()} gooit.` : 'Bord leeg. Volgende beurt.'); }
     else if (e.type === 'blocked') {
       if (game.turn.darts.length) say('Er staat iets in beeld of het licht is anders. Ik wacht even.', true); else rebuild();
     }
@@ -432,6 +433,7 @@
     for (const d of game.turn.darts) if (d.rx != null) samples.push({ x: d.rx, y: d.ry, n: d.n, m: d.m });
     shift = Learn.shift(samples);
     if (!game.next()) return false;
+    if (game.mode ? game.mode !== 'ladder' : botTurn()) return true;
     const s = game.state(), left = s.players[s.turn.p].left;
     if (speak && left <= 170 && Learn.checkout(left, 3, game.doubleOut)) Sound.call(['r' + left], 1.6);
     return true;
@@ -450,7 +452,9 @@
   }
   // ---------- online ----------
   let lastHit = 0, look = 'cam', theirPic = false;
-  const myTurn = () => !duel || game.turn.p === duel.me;
+  const botTurn = () => !duel && !!game && !!game.bot && game.turn.p === 1;
+  const myTurn = () => duel ? game.turn.p === duel.me : !botTurn();
+  const other = () => duel ? duel.other : game.players[1];
   // Terugnemen mag alleen met je eigen darts: van deze beurt, of van je vorige zolang de ander nog niet gooide.
   const canUndo = () => !duel || (myTurn() ? game.turn.darts.length > 0 : !game.turn.darts.length && game.turns.length > 1);
   // Mijn bord voor de ander, met kringen om de getelde darts.
@@ -472,6 +476,28 @@
     const f = $('form').elements; keepForm(); speak = f.speak.checked; thud = f.thud.checked; samples = []; wasLeft = []; theirPic = false;
     const d = duel = new Online.Duel({ store: mine.store, match, changed: g => { if (duel === d) theirs(g); }, peer: () => { if (duel === d) peerText(); }, image: b => { if (duel === d) picture(b); }, over: () => { if (duel === d) { d.gone = true; peerText(); } } });
     game = null; game = dress(d.game); return d;
+  }
+  // ---------- bot ----------
+  let botWait = 0, botForm = [null, 1];
+  function stopBot() { clearTimeout(botWait); botWait = 0; }
+  function botDart() {
+    if (botForm[0] !== game.id) botForm = [game.id, Bot.form()];
+    const s = game.state(), d = Bot.dart(game.bot, s.players[1].left, 3 - game.turn.darts.length, game.doubleOut, botForm[1]);
+    game.add(d); return d;
+  }
+  // Eén stap van de bot: een dart, of na zijn laatste dart de beurt aan jou.
+  function botStep(g) {
+    botWait = 0; if (game !== g || !botTurn() || $('play').hidden) return;
+    if (document.querySelector('dialog[open]') || document.hidden) return plan(500);
+    if (g.state().turn.over) { nextTurn(); say('Jij bent aan de beurt.'); return render(); }
+    const d = botDart(), s = g.state(); if (thud) Sound.land(d);
+    say(''); if (s.turn.over) finishTurn(s); render(); if (s.winner !== null) countNext();
+  }
+  function plan(ms) { const g = game; stopBot(); botWait = setTimeout(() => botStep(g), ms); }
+  function playBot() { if (botTurn() && !botWait && game.state().winner === null) { const n = game.turn.darts.length; plan(n === 0 ? 1300 : game.state().turn.over ? 1700 : 750 + Math.random() * 450); } }
+  function rushBot() {
+    stopBot(); while (botTurn() && !game.state().turn.over) botDart();
+    const s = game.state(); if (s.winner !== null) { finishTurn(s); render(); countNext(); } else { nextTurn(); wasTurn = -1; }
   }
   // Nieuwe stand van de ander.
   function theirs(g) {
@@ -506,6 +532,8 @@
   }
   function stopDuel() { if (!duel) return Promise.resolve(); const gone = duel.close(true); duel = null; game = null; stopSource(); peerText(); $('wonNext').disabled = $('wonNew').disabled = false; $('wonPeer').textContent = ''; return gone; }
   function won(s) {
+    if (game.mode) return wonTraining(s);
+    $('won').classList.remove('train');
     const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1, alone = s.players.length === 1, nr = v => v.toFixed(1).replace('.', ','), one = s.players.map((p, i) => Stats.one(Stats.pack(game), i));
     $('wonTitle').textContent = alone ? { leg: 'Leg uit!', set: 'Set uit!', match: more ? 'Alles uitgegooid!' : 'Uit!' }[at.kind] : `${s.players[s.winner].name} ${{ leg: 'pakt de leg', set: 'pakt de set', match: 'wint!' }[at.kind]}`;
     // Stand: bij meer sets telt de set, met de legs eronder.
@@ -521,23 +549,54 @@
       row('Eerste negen', (p, o) => o.firstDarts ? nr(o.first / o.firstDarts * 3) : '–'), row('Beste beurt', p => p.best), row('Darts gegooid', p => p.thrown), row('Uitgegooid', (p, o) => o.out || '–'), ...(game.doubleOut ? [row('Dubbels raak', (p, o) => o.tries ? `${o.hits} van ${o.tries}` : '–')] : []));
     $('wonNew').hidden = !at.over; $('wonSetup').hidden = !at.over; $('wonNext').hidden = at.over; $('wonStop').hidden = at.over;
     $('wonNext').textContent = nextText(at);
-    drawHeat('heat', game.turns.filter(t => t.p === s.winner).flatMap(t => t.darts));
-    $('wonFix').hidden = !myTurn();
+    drawHeat('heat', game.turns.filter(t => t.p === (game.bot ? 0 : s.winner)).flatMap(t => t.darts));
+    $('wonFix').hidden = !!duel && !myTurn();
     if (!$('won').open) { $('won').showModal(); if (myTurn()) confetti($('won'), 170); }
+  }
+  // ---------- training ----------
+  const record = () => Training.best(game.mode, mine.store.trainings(game.mode).map(r => r.game).filter(r => r.id !== game.id));
+  function wonTraining(s) {
+    const old = record(), m = Training.MODES[game.mode], better = game.mode !== 'rond' && s.score <= 0 ? false : old === null ? true : m.low ? s.score < old : s.score > old;
+    const row = (k, v) => { const d = el('div'); d.append(el('span', '', k), el('b', '', v)); return d; }, all = game.turns.flatMap(t => t.darts);
+    $('won').classList.add('train'); $('wonTitle').textContent = better ? 'Nieuw record!' : game.mode === 'dubbel' && s.score < 0 ? 'Onder nul' : 'Klaar!';
+    const big = el('div', 'on'); big.append(el('span', '', { rond: 'Darts gebruikt', dubbel: 'Punten', ladder: 'Hoogste finish' }[game.mode]), el('b', '', game.mode === 'ladder' ? s.score || '–' : s.score)); $('wonScore').hidden = false; $('wonScore').replaceChildren(big);
+    $('wonStats').replaceChildren(row('Vorige record', old === null ? '–' : old || '–'), ...{
+      rond: () => [row('Raak', Math.round(21 / s.thrown * 100) + '%')],
+      dubbel: () => { const hits = game.turns.reduce((n, t, k) => n + t.darts.filter(d => d.m === 2 && d.n === (k === 20 ? 25 : k + 1)).length, 0); return [row('Dubbels raak', `${hits} van ${s.thrown}`), row('Gekomen tot', s.at.n === 25 ? 'Bull' : 'D' + s.at.n)]; },
+      ladder: () => [row('Uitgegooid', `${s.tries.filter(t => t[1]).length} van ${s.tries.length}`), row('Darts gegooid', s.thrown)]
+    }[game.mode]());
+    drawHeat('heat', all); $('wonFix').hidden = false; $('wonPeer').textContent = '';
+    $('wonNew').hidden = $('wonSetup').hidden = false; $('wonNext').hidden = $('wonStop').hidden = true;
+    if (!$('won').open) { $('won').showModal(); if (better) confetti($('won'), 170); }
+  }
+  // Scorekaart tijdens een training.
+  function faceTraining(s) {
+    const best = record(), d = el('div', 'player on goal'), facts = el('dl'), two = s.at || s.target;
+    $('match').textContent = game.title;
+    const lines = { rond: [['Darts', s.thrown], ['Raak', `${s.step} van 21`]], dubbel: [['Dubbel', `${Math.min(21, s.step + 1)} van 21`], ['Darts', s.thrown]], ladder: [['Poging', `${s.round} van 10`], ['Beurten over', s.visits], ['Hoogste', s.score || '–']] }[game.mode];
+    for (const [k, v] of [...lines, ['Record', best === null ? '–' : best || '–']]) { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); facts.append(f); }
+    const big = el('b', String(s.big).length > 3 ? 'long' : '', s.big), bar = el('div', 'way'), fill = el('i'); fill.style.width = s.step / s.steps * 100 + '%'; bar.append(fill); bar.setAttribute('aria-hidden', 'true');
+    d.append(el('span', 'name', { rond: 'Gooi op', dubbel: 'Punten', ladder: `Finish ${s.goal}` }[game.mode]), big, facts, bar);
+    if (typeof s.big === 'number' && typeof wasLeft[0] === 'number' && wasLeft[0] !== s.big && game.mode !== 'rond') countTo(big, wasLeft[0], s.big);
+    wasLeft = [s.big]; $('scores').replaceChildren(d); $('rounds').hidden = true; wasTurn = game.turns.length;
+    const way = game.mode === 'ladder' && !s.turn.over ? Learn.checkout(s.big, 3 - game.turn.darts.length, true) : null;
+    aim = s.target || (way && way.path[0]) || null;
+    if (game.mode === 'ladder') { const out = el('p', 'out' + (way ? ' on' : '')); if (way) out.append('Uitgooien', ...way.path.map(t => el('i', '', Board.label(t)))); else out.textContent = s.turn.out ? `Uit! Volgende: ${Math.min(170, s.goal + 1)}` : 'Deze beurt niet uit te gooien'; $('scores').append(out); }
+    else if (game.mode === 'dubbel') { const out = el('p', 'out on'); out.append('Gooi op', el('i', '', two.n === 25 ? 'Bull' : 'D' + two.n)); $('scores').append(out); }
   }
   // ---------- volgende leg ----------
   let auto = 0;
   const nextText = at => at.kind === 'set' ? 'Volgende set' : 'Volgende leg';
   function stopCount() { clearInterval(auto); auto = 0; }
-  function nextLeg() { stopCount(); $('won').close(); game = dress(game.follow()); wasLeft = []; theirPic = false; say(!duel ? 'Volgende leg. Gooi maar.' : myTurn() ? 'Volgende leg. Jij begint.' : `Volgende leg. ${duel.other} begint.`); render(); }
+  function nextLeg() { stopCount(); $('won').close(); game = dress(game.follow()); wasLeft = []; theirPic = false; say(!duel && !game.bot ? 'Volgende leg. Gooi maar.' : myTurn() ? 'Volgende leg. Jij begint.' : `Volgende leg. ${other()} begint.`); render(); }
   // Darts uit het bord na een gewonnen leg: de volgende begint vanzelf, tenzij je iets aantikt.
   function countNext() {
     const s = game.state(), at = game.score(s.winner); if (at.over || auto) return;
     won(s); let left = 10; const tick = () => { if (!left) return nextLeg(); $('wonNext').textContent = `${nextText(at)} (${left--})`; };
     auto = setInterval(tick, 1000); tick();
   }
-  function rematch() { stopCount(); $('won').close(); game = dress(game.again()); wasLeft = []; theirPic = false; say(!duel ? 'Nieuwe partij. Gooi maar.' : myTurn() ? 'Nieuwe partij. Jij begint.' : `Nieuwe partij. ${duel.other} begint.`); render(); }
-  function leave() { stopCount(); $('won').close(); const online = duel && stopDuel(); stopSource(); game = null; offerResume(); show('setup'); if (online) { friends.done(); online.then(friends.done); } }
+  function rematch() { stopCount(); $('won').close(); game = dress(game.again()); wasLeft = []; theirPic = false; say(!duel && !game.bot ? 'Nieuwe partij. Gooi maar.' : myTurn() ? 'Nieuwe partij. Jij begint.' : `Nieuwe partij. ${other()} begint.`); render(); }
+  function leave() { stopCount(); stopBot(); $('won').close(); const online = duel && stopDuel(); stopSource(); game = null; offerResume(); show('setup'); if (online) { friends.done(); online.then(friends.done); } }
   function finishTurn(s) {
     if (s.winner !== null) won(s);
     const text = s.winner !== null ? `${s.players[s.winner].name} wint!` : s.turn.bust ? 'Dood' : String(s.turn.sum);
@@ -547,8 +606,8 @@
   // De caller roept de beurt. Zonder stempakket valt hij terug op de Engelse stem van het toestel.
   function callTurn(s, wait) {
     shout(s);
-    if (!speak) return;
-    const key = s.winner !== null ? game.score(s.winner).kind : s.turn.bust ? 'bust' : String(s.turn.sum);
+    if (!speak || (game.mode && game.mode !== 'ladder')) return;
+    const key = game.mode ? (s.turn.out ? 'leg' : s.turn.bust ? 'bust' : String(s.turn.sum)) : s.winner !== null ? game.score(s.winner).kind : s.turn.bust ? 'bust' : String(s.turn.sum);
     if (Sound.call([key], wait) || !window.speechSynthesis) return;
     const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', leg: 'Game shot, and the leg!', set: 'Game shot, and the set!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
@@ -557,15 +616,17 @@
   function newGame() {
     const f = $('form').elements; keepForm();
     speak = f.speak.checked; thud = f.thud.checked;
-    const players = [f.p1.value.trim() || 'Speler 1', f.p2.value.trim()].filter(Boolean);
-    return Object.assign(new Game({ start: +f.start.value, players, doubleOut: f.double.checked, match: { sets: +f.sets.value, legs: +f.legs.value, first: 0, done: [], sums: [] } }), { id: mine.id(), at: Date.now(), demo: !!source && source.kind === 'demo' });
+    const demo = !!source && source.kind === 'demo', me = f.p1.value.trim() || 'Speler 1', vs = demo ? 'alone' : f.vs.value, avg = +f.bot.value;
+    if (how === 'train') return Object.assign(new Training.Train({ mode: f.mode.value, players: [me] }), { id: mine.id(), at: Date.now() });
+    const players = vs === 'friend' ? [me, f.p2.value.trim() || 'Speler 2'] : vs === 'bot' ? [me, Bot.name(avg)] : [me];
+    return Object.assign(new Game({ start: +f.start.value, players, doubleOut: f.double.checked, bot: vs === 'bot' ? avg : 0, match: { sets: +f.sets.value, legs: +f.legs.value, first: 0, done: [], sums: [] } }), { id: mine.id(), at: Date.now(), demo });
   }
   const KEY = 'raakpunt-partij';
   function save(s) {
     if (!mine.keep(game, s.winner !== null)) say('Dit potje kan niet worden bewaard: de opslag van je browser is vol of uitgeschakeld.', true);
     if (duel) { duel.update(game); return; }
     // Na een gewonnen leg kun je later verder bij de volgende.
-    const keep = s.winner === null ? game : game.score(s.winner).over ? null : dress(game.follow());
+    const keep = s.winner === null ? game : game.mode ? null : game.score(s.winner).over ? null : dress(game.follow());
     try { if (keep) localStorage.setItem(KEY, JSON.stringify(keep)); else localStorage.removeItem(KEY); } catch (e) { /* geen opslag */ }
   }
   let shown = 0, tab = 'map', wasLeft = [], wasTurn = -1;
@@ -582,6 +643,11 @@
   let callTimer = 0;
   function shout(s) {
     const c = $('call'), sum = s.turn.sum; if (s.winner !== null) return;
+    if (game.mode && (game.mode !== 'ladder' || s.turn.out)) {
+      const good = game.mode === 'dubbel' ? s.turn.hits > 0 : s.turn.out || sum > 0; c.replaceChildren(el('b', '', game.mode === 'ladder' ? 'Uit!' : game.mode === 'dubbel' ? (sum > 0 ? '+' : '') + sum : sum ? sum + ' raak' : 'Mis'));
+      c.className = ''; void c.offsetWidth; c.className = good ? 'go' : 'go bust'; if (s.turn.out || s.turn.hits === 3) confetti(document.body, 70);
+      clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, 1500); return;
+    }
     c.replaceChildren(el('b', '', s.turn.bust ? 'Dood' : sum), ...(sum >= 100 && !s.turn.bust ? [el('span', '', sum === 180 ? 'Maximum!' : sum >= 140 ? 'Wat een beurt!' : 'Ton!')] : []));
     c.className = ''; void c.offsetWidth; c.className = s.turn.bust ? 'go bust' : sum === 180 ? 'go ton max' : sum >= 100 ? 'go ton' : 'go';
     if (sum >= 140 && !s.turn.bust) confetti(document.body, sum === 180 ? 160 : 70);
@@ -603,6 +669,10 @@
   }
   function render() {
     const s = game.state(), me = s.players[s.turn.p];
+    if (game.mode) { save(s); faceTraining(s); } else face(s, me);
+    controls(s); playBot();
+  }
+  function face(s, me) {
     const way = s.turn.over ? null : Learn.checkout(me.left, 3 - game.turn.darts.length, game.doubleOut);
     const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1;
     if (s.winner === null && auto) stopCount();
@@ -633,7 +703,10 @@
     $('rounds').hidden = !most; const run = s.players.map(p => { let l = game.start; return p.sums.map(v => [v, l -= v]); });
     $('rounds').replaceChildren(head, ...Array.from({ length: Math.min(5, most) }, (_, k) => most - k).map(k => tr(k, run.flatMap(q => { const v = q[k - 1]; return [el('td', v && v[0] >= 100 ? 'ton' : '', v ? v[0] : ''), el('td', '', v ? v[1] : '')]; }))));
     wasTurn = game.turns.length; wasLeft.length = s.players.length;
-    aim = way ? way.path[0] : null;
+    aim = way && myTurn() ? way.path[0] : null;
+  }
+  // Darts, knoppen en het bord.
+  function controls(s) {
     const slots = [0, 1, 2].map(i => {
       const d = game.turn.darts[i], b = el('button', d ? (d.doubt ? 'doubt' : d.n === 25 || d.m === 3 ? 'red' : d.m === 2 ? 'green' : '') + (i === game.turn.darts.length - 1 && game.turn.darts.length > shown ? ' fresh' : '') : 'add', d ? Board.label(d) : ''); if (!d) b.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-dart"/></svg>';
       b.setAttribute('aria-label', d ? `Dart ${i + 1}: ${Board.label(d)}, wijzigen` : `Dart ${i + 1} invoeren`);
@@ -643,14 +716,14 @@
     });
     const landed = game.turn.darts.length > shown;
     shown = game.turn.darts.length;
-    $('slots').replaceChildren(...slots, el('div', s.turn.bust ? 'sum dead' : 'sum', s.turn.bust ? 'Dood' : s.turn.sum));
-    const away = !myTurn(), pic = away && duel.theirCam && duel.near && !duel.gone, view = away ? (pic ? look : 'map') : source ? tab : 'map';
-    $('next').textContent = s.winner !== null ? 'Verder' : away ? `${duel.other} gooit` : 'Volgende beurt'; $('next').disabled = away && s.winner === null; $('undo').disabled = !canUndo();
+    $('slots').replaceChildren(...slots, el('div', s.turn.bust ? 'sum dead' : 'sum', s.turn.bust ? 'Dood' : game.mode === 'dubbel' && s.turn.sum > 0 ? '+' + s.turn.sum : s.turn.sum)); $('slots').dataset.unit = game.mode === 'rond' ? 'raak' : 'beurt';
+    const away = !myTurn(), pic = away && duel && duel.theirCam && duel.near && !duel.gone, view = away ? (pic ? look : 'map') : source ? tab : 'map';
+    $('next').textContent = s.winner !== null ? 'Verder' : away ? `${other()} gooit` : 'Volgende beurt'; $('next').disabled = away && s.winner === null; $('undo').disabled = !canUndo();
     $('empty').hidden = $('recal').hidden = $('report').hidden = $('measure').hidden = !source;
     if (!source) { tab = 'map'; $('emptyNow').hidden = true; $('light').textContent = ''; live('Met de hand', false); }
-    $('tabs').hidden = away ? !pic : !source; $('tabCam').textContent = away ? `Live bij ${duel.other}` : 'Camera';
+    $('tabs').hidden = away ? !pic : !source; $('tabCam').textContent = away ? `Live bij ${other()}` : 'Camera';
     $('map').hidden = view !== 'map'; $('camView').hidden = away || view === 'map'; $('friendView').hidden = !away || view === 'map';
-    if (away && !theirPic) { const c = $('friend'); c.getContext('2d').clearRect(0, 0, c.width, c.height); $('friendNote').textContent = `Het beeld van ${duel.other} komt eraan.`; }
+    if (away && duel && !theirPic) { const c = $('friend'); c.getContext('2d').clearRect(0, 0, c.width, c.height); $('friendNote').textContent = `Het beeld van ${duel.other} komt eraan.`; }
     $('tabMap').setAttribute('aria-pressed', view === 'map'); $('tabCam').setAttribute('aria-pressed', view !== 'map');
     if (landed && view === 'map') animate(520, t => { if (game && shown === game.turn.darts.length) drawMap(t); else return false; }); else drawMap();
     if (landed) { const e = $('eye'); e.classList.remove('blink'); void e.getBoundingClientRect(); e.classList.add('blink'); }
@@ -686,7 +759,7 @@
     darts.forEach((d, i) => glow(d, at[i], i === darts.length - 1 ? (land < 1 ? 0 : .8 + .2 * (1 - t)) : .62));
     // Uitgooien: hier moet de volgende dart heen.
     if (aim && (darts.length < 3)) {
-      g.save(); g.globalAlpha = .9; g.shadowColor = LIT(aim); g.shadowBlur = 46; Draw.segment(g, 900, 226, aim.n, aim.m, LIT(aim), 130); g.restore();
+      g.save(); g.globalAlpha = .9; g.shadowColor = LIT(aim); g.shadowBlur = 46; if (aim.all) for (const m of aim.n === 25 ? [1, 2] : [1, 2, 3]) Draw.segment(g, 900, 226, aim.n, m, LIT({ n: aim.n, m }), null); else Draw.segment(g, 900, 226, aim.n, aim.m, LIT(aim), 130); g.restore();
       const p = Draw.spot(aim.n, aim.m), x = 450 + p[0] * k, y = 450 + p[1] * k;
       g.lineWidth = 5; g.strokeStyle = '#fff'; g.beginPath(); g.arc(x, y, 34, 0, 7); g.stroke();
       for (let q = 0; q < 4; q++) { const c = Math.cos(q * Math.PI / 2), v = Math.sin(q * Math.PI / 2); g.beginPath(); g.moveTo(x + c * 24, y + v * 24); g.lineTo(x + c * 48, y + v * 48); g.stroke(); }
@@ -786,21 +859,33 @@
   $('form').onsubmit = e => e.preventDefault();
   // Partij instellen. how: '' = nieuw, 'loaded' = vorige partij verder, 'online' = alleen de instellingen.
   let how = '';
-  function openCreate(as = how) { how = as; $('create').dataset.how = as; $('createTitle').textContent = as === 'loaded' ? 'Vorige partij' : as === 'online' ? 'Instellingen' : 'Nieuwe partij'; if (as !== 'loaded') $('setupMsg').textContent = ''; formatText(); show('create'); }
-  const closeCreate = () => { if (how === 'online') { keepForm(); show('friends'); friends.peer(); return; } if (how === 'loaded') { game = null; offerResume(); } show('setup'); };
+  function openCreate(as = how) { how = as; $('create').dataset.how = as; $('createTitle').textContent = as === 'loaded' ? 'Vorige partij' : as === 'online' ? 'Instellingen' : as === 'train' ? 'Training' : 'Nieuwe partij'; if (as === 'train') drawModes(); if (as !== 'loaded') $('setupMsg').textContent = ''; formatText(); show('create'); }
+  const closeCreate = () => { if (how === 'online') { keepForm(); show('friends'); friends.peer(); return; } if (how === 'loaded') { game = null; offerResume(); } how = ''; show('setup'); };
+  $('goTrain').onclick = () => openCreate('train');
+  // Kaart per trainingsspel, met je record.
+  function drawModes() {
+    const now = ($('form').elements.mode || {}).value || keptMode;
+    $('modes').replaceChildren($('modes').querySelector('legend'), ...Object.entries(Training.MODES).map(([k, m]) => {
+      const l = el('label'), i = el('input'), b = Training.best(k, mine.store.trainings(k).map(r => r.game)), t = el('span'); i.type = 'radio'; i.name = 'mode'; i.value = k; i.checked = k === now;
+      t.append(el('b', '', m.title), el('small', '', m.text), el('em', '', b === null ? 'Nog niet gespeeld' : `Record: ${b || 'nog geen finish'}${b && m.unit !== 'hoogste finish' ? ' ' + m.unit : ''}`)); l.append(i, t); return l;
+    }));
+  }
   $('goPlay').onclick = () => openCreate(''); $('createBack').onclick = $('createDone').onclick = closeCreate;
   $('useCamera').onclick = useCamera;
   $('useVideo').onclick = () => $('file').click();
   $('file').onchange = e => { if (e.target.files[0]) useFile(e.target.files[0]); e.target.value = ''; };
   $('useDemo').onclick = useDemo;
-  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op + om een dart in te voeren.' : `${duel.other} gooit. Jij bent zo.`); };
+  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op + om een dart in te voeren.' : `${other()} gooit. Jij bent zo.`); };
   $('useNone').onclick = $('frHand').onclick = byHand; $('frCamera').onclick = useCamera;
   $('calOk').onclick = start;
   $('calBack').onclick = () => { if (duel && !duel.on) { stopSource(); return show('friends'); } if (game && how !== 'loaded') return start(); stopSource(); openCreate(); };
   $('pickMiss').onclick = () => commit({ n: 0, m: 0 });
   $('pickCancel').onclick = () => $('picker').close();
-  $('undo').onclick = () => { if (!canUndo()) return; game.undo(); say(''); render(); };
-  $('next').onclick = () => { const s = game.state(); if (s.winner !== null) return won(s); if (!myTurn()) return; nextTurn(); say(duel ? `${duel.other} gooit.` : ''); render(); };
+  $('undo').onclick = () => {
+    if (!canUndo()) return; stopBot();
+    // Tegen een bot ga je in één keer terug naar je eigen laatste beurt.
+    if (game.bot && (botTurn() || !game.turn.darts.length)) { if (game.turns.some(t => t.p === 0 && t !== game.turn)) do game.turns.pop(); while (botTurn()); } else game.undo(); say(''); render(); };
+  $('next').onclick = () => { const s = game.state(); if (s.winner !== null) return won(s); if (!myTurn()) return; nextTurn(); say(!myTurn() ? `${other()} gooit.` : ''); render(); };
   $('wonNext').onclick = nextLeg; $('wonNew').onclick = rematch; $('wonStop').onclick = $('wonSetup').onclick = leave;
   $('wonFix').onclick = () => { stopCount(); $('won').close(); };
   $('won').oncancel = stopCount;
@@ -847,26 +932,32 @@
   $('installClose').onclick = () => $('installBox').close();
   // Sets en legs kiezen.
   function formatText() {
-    const f = $('form').elements, sets = +f.sets.value, legs = +f.legs.value, n = (v, one, many) => v === 1 ? 'één ' + one : v + ' ' + many, two = f.p2.value.trim();
+    const f = $('form').elements, sets = +f.sets.value, legs = +f.legs.value, n = (v, one, many) => v === 1 ? 'één ' + one : v + ' ' + many, two = how === 'online' || f.vs.value !== 'alone', own = botLevel();
+    $('friendRow').hidden = f.vs.value !== 'friend'; $('botRow').hidden = f.vs.value !== 'bot'; $('botNum').textContent = f.bot.value; $('botLess').disabled = +f.bot.value <= Bot.MIN; $('botMore').disabled = +f.bot.value >= Bot.MAX;
+    $('botMe').hidden = f.vs.value !== 'bot' || !own || own === +f.bot.value; $('botMe').textContent = `Net zo goed als jij: ${own}`;
     for (const k of ['sets', 'legs']) { $(k + 'Num').textContent = f[k].value; $(k + 'Less').disabled = +f[k].value <= 1; $(k + 'More').disabled = +f[k].value >= MOST[k]; }
     $('formatText').textContent = sets * legs === 1 ? 'Je speelt één leg.' : !two ? `Je speelt ${n(sets * legs, 'leg', 'legs')} achter elkaar.` : sets === 1 ? `Wie het eerst ${legs} legs wint, wint de partij.` : `Wie het eerst ${sets} sets wint, wint de partij. Een set is ${legs === 1 ? 'één gewonnen leg' : legs + ' gewonnen legs'}.`;
   }
   const MOST = { sets: 7, legs: 11 };
   for (const k of ['sets', 'legs']) for (const [b, d] of [['Less', -1], ['More', 1]]) $(k + b).onclick = () => { const i = $('form').elements[k]; i.value = Math.max(1, Math.min(MOST[k], +i.value + d)); formatText(); };
-  $('p2').oninput = formatText;
+  // Je eigen niveau: gemiddelde over je laatste tien potjes.
+  function botLevel() { const list = mine.store.games().slice(0, 10).map(o => o.game); return list.length < 3 ? 0 : Math.max(Bot.MIN, Math.min(Bot.MAX, Math.round(Stats.all(list).avg))); }
+  const setBot = v => { $('form').elements.bot.value = Math.max(Bot.MIN, Math.min(Bot.MAX, v)); formatText(); };
+  $('botLess').onclick = () => setBot(Math.ceil(+$('form').elements.bot.value / 5) * 5 - 5); $('botMore').onclick = () => setBot(Math.floor(+$('form').elements.bot.value / 5) * 5 + 5); $('botMe').onclick = () => setBot(botLevel());
+  for (const i of document.querySelectorAll('[name=vs]')) i.onchange = formatText;
+  let keptMode = 'rond';
   // Keuzes onthouden.
-  function keepForm() { const f = $('form').elements; try { localStorage.setItem('trebleye-keuzes', JSON.stringify({ start: f.start.value, sets: f.sets.value, legs: f.legs.value, p1: f.p1.value, p2: f.p2.value, auto: f.auto.checked, double: f.double.checked, caller: f.speak.checked, thud: f.thud.checked })); } catch (e) { /* geen opslag */ } }
+  function keepForm() { const f = $('form').elements; try { localStorage.setItem('trebleye-keuzes', JSON.stringify({ start: f.start.value, sets: f.sets.value, legs: f.legs.value, p1: f.p1.value, p2: f.p2.value, vs: f.vs.value, bot: f.bot.value, mode: (f.mode || {}).value || keptMode, auto: f.auto.checked, double: f.double.checked, caller: f.speak.checked, thud: f.thud.checked })); } catch (e) { /* geen opslag */ } }
   try {
     const k = JSON.parse(localStorage.getItem('trebleye-keuzes')), f = $('form').elements;
-    if (k) { f.start.value = k.start; f.p1.value = k.p1; f.p2.value = k.p2; f.sets.value = k.sets || 1; f.legs.value = k.legs || 1; for (const c of ['auto', 'double']) f[c].checked = k[c]; f.speak.checked = k.caller !== false; f.thud.checked = k.thud !== false; }
+    if (k) { f.start.value = k.start; f.p1.value = k.p1; f.p2.value = k.p2; f.vs.value = k.vs || (k.p2 ? 'friend' : 'alone'); f.bot.value = k.bot || 45; keptMode = k.mode || 'rond'; f.sets.value = k.sets || 1; f.legs.value = k.legs || 1; for (const c of ['auto', 'double']) f[c].checked = k[c]; f.speak.checked = k.caller !== false; f.thud.checked = k.thud !== false; }
   } catch (e) { /* geen opslag */ }
-  formatText();
   $('calAuto').checked = $('auto').checked;
   function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && (s.turns.some(t => t.darts.length) || s.match && s.match.done.length)); return s; }
-  $('resume').onclick = () => { game = Object.assign(new Game(), offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; openCreate('loaded'); $('setupMsg').textContent = `${game.players.join(' tegen ')}, ${game.start}. Je gaat verder waar je was.`; $('setupMsg').classList.remove('warn'); };
+  $('resume').onclick = () => { game = Training.load(offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; openCreate('loaded'); $('setupMsg').textContent = `${game.mode ? game.title : game.players.join(' tegen ') + ', ' + game.start}. Je gaat verder waar je was.`; $('setupMsg').classList.remove('warn'); };
   const mine = Mine({ $, el, show, drawHeat, named: name => { if (/^(Speler 1)?$/.test($('p1').value.trim())) $('p1').value = name; } });
   const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
   addEventListener('pagehide', () => { if (duel) { duel.line.send('bye', {}); if (duel.saving) duel.flush(); } });
-  offerResume(); drawBoards(true);
+  formatText(); offerResume(); drawBoards(true);
   if (document.fonts) document.fonts.load('600 30px Archivo').then(() => drawBoards(false)).catch(() => {});
 })();

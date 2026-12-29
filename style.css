@@ -329,3 +329,17 @@ ol { margin: 0 0 18px; padding-left: 1.3em; display: grid; gap: 12px; }
 #doubles svg { display: block; width: min(100%, 380px); margin: 6px auto; } #doubles text { fill: var(--dim); font: 600 13px var(--font); } #doubles .grid { fill: none; stroke: var(--line); } #doubles .leaf { fill: #e8434a; stroke: var(--panel); stroke-width: 2; } #doubles .leaf.none { fill: var(--line); } #doubles .leaf.on { fill: #ff8f93; } #doubles .none.on { fill: var(--dim); } #doubles .hit { fill: transparent; cursor: pointer; }
 .tile { grid-template-columns: 1fr; justify-content: stretch; } .spread i { min-width: 0; }
 #doubles .few { opacity: .4; }
+
+/* bot en training */
+.vs { margin-bottom: 0; } .vs span { font-size: 1.05rem; } #botMe { align-self: end; min-height: 48px; } #botRow b { font-size: 1.5rem; } .names > [hidden] { display: none; } .names > label:first-child:not(:has(~ :not([hidden]))) { grid-column: 1 / -1; } #botMe:not([hidden]) { grid-column: 1 / -1; }
+#goTrain { background: linear-gradient(115deg, #3a3e47, #202329); } #goTrain:hover { background: linear-gradient(115deg, #474c57, #282c33); }
+#modes { display: none; gap: 10px; } #modes label { position: relative; display: block; } #modes input { position: absolute; opacity: 0; }
+#modes span { display: grid; gap: 4px; padding: 15px 16px; border-radius: 14px; background: var(--panel); border: 2px solid transparent; cursor: pointer; } #modes b { font-size: 1.2rem; font-weight: 800; letter-spacing: -.02em; } #modes small { color: var(--dim); font-size: .95rem; line-height: 1.4; } #modes em { font-style: normal; font-weight: 600; font-size: .95rem; }
+#modes input:checked + span { border-color: var(--red); background: var(--raised); } #modes input:focus-visible + span { outline: 3px solid var(--red); outline-offset: 2px; }
+#create[data-how=train] #modes { display: grid; } #create[data-how=train] #form > :is(.seg, .names, .format) { display: none; } #create[data-how=train] label:has(#double) { display: none; } #create[data-how=loaded] #modes { display: none; } #create[data-how=online] .vs { display: none; }
+#slots[data-unit=raak] .sum::after { content: "raak"; }
+.way { height: 8px; border-radius: 4px; background: rgb(0 0 0 / .12); overflow: hidden; margin-top: 10px; } .way i { display: block; height: 100%; background: var(--red); border-radius: 4px; transition: width .35s; }
+.player.goal .way { grid-column: 1 / -1 !important; } .player.goal b.long { font-size: min(24vw, 7rem); }
+#won.train #wonScore > div { flex: 1; }
+#statsTrain { display: grid; gap: 14px; } #statsTrain[hidden] { display: none; } #statsTrain section { padding: 18px 16px; border-radius: 14px; background: var(--panel); } #statsTrain dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; } #statsTrain dt, #statsTrain .small { color: var(--dim); font-size: .92rem; } #statsTrain dd { margin: 0; font: 800 1.5rem/1.2 var(--font); font-variant-numeric: tabular-nums; } .tries { display: flex; align-items: end; gap: 5px; height: 60px; margin: 14px 0 10px; } .tries i { flex: 0 1 26px; background: #e8434a; border-radius: 4px 4px 0 0; }
+@media (min-width: 820px) { #statsTrain { grid-template-columns: repeat(3, 1fr); align-items: start; } .tile { min-height: 104px; } }

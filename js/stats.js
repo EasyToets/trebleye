@@ -2,7 +2,7 @@
 (function (root) {
   const Game = typeof module !== 'undefined' ? require('./game.js') : root.Game;
   function pack(game) {
-    return { id: game.id, at: game.at, start: game.start, double: game.doubleOut, players: game.players, me: game.me || 0,
+    return { id: game.id, at: game.at, start: game.start, double: game.doubleOut, players: game.players, me: game.me || 0, ...(game.bot ? { bot: game.bot } : {}),
       turns: game.turns.map(t => [t.p, t.darts.map(d => d.x == null ? [d.n, d.m] : [d.n, d.m, Math.round(d.x), Math.round(d.y)])]) };
   }
   function unpack(r) {
@@ -36,12 +36,12 @@
   }
   // Alles bij elkaar. Het gemiddelde telt per dart, dus een lang potje weegt zwaarder.
   function all(list) {
-    const t = { games: list.length, scored: 0, thrown: 0, first: 0, firstDarts: 0, tries: 0, hits: 0, c100: 0, c140: 0, c180: 0, best: 0, out: 0, top: 0, versus: 0, wins: 0, darts: [], each: [], turns: [0, 0, 0, 0, 0], doubles: {} };
+    const t = { games: list.length, scored: 0, thrown: 0, first: 0, firstDarts: 0, tries: 0, hits: 0, c100: 0, c140: 0, c180: 0, best: 0, out: 0, top: 0, versus: 0, wins: 0, bots: 0, botWins: 0, darts: [], each: [], turns: [0, 0, 0, 0, 0], doubles: {} };
     for (const r of list) {
       const o = one(r); t.each.push(o);
       for (const k of ['scored', 'thrown', 'first', 'firstDarts', 'tries', 'hits', 'c100', 'c140', 'c180']) t[k] += o[k];
       t.best = Math.max(t.best, o.best); t.out = Math.max(t.out, o.out); t.top = Math.max(t.top, o.avg);
-      if (r.players.length > 1) { t.versus++; if (o.won) t.wins++; }
+      if (r.bot) { t.bots++; if (o.won) t.botWins++; } else if (r.players.length > 1) { t.versus++; if (o.won) t.wins++; }
       o.turns.forEach((v, i) => { t.turns[i] += v; });
       for (const n in o.doubles) { const q = t.doubles[n] = t.doubles[n] || [0, 0]; q[0] += o.doubles[n][0]; q[1] += o.doubles[n][1]; }
       for (const d of o.darts) t.darts.push(d);
