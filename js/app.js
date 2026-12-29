@@ -29,7 +29,7 @@
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, ...(lens ? { deviceId: { exact: lens } } : {}) } });
       stopSource();
       video.srcObject = stream;
-      await video.play();
+      await video.play(); Sound.session(); // de camera mag je muziek niet stoppen
       source = { kind: 'camera', el: video, w: video.videoWidth, h: video.videoHeight, zoom: 1 };
       await cameraControls(stream.getVideoTracks()[0]);
       calibrate();
@@ -366,6 +366,7 @@
     pace += 0.1 * (Math.max(spent + 5, 66) - pace);
     timer = setTimeout(loop, Math.max(5, 66 - spent));
   }
+  let pullSince = 0;
   const vague = new Set();
   // De dart die nog nagemeten moet worden, als er meer dan een in het bord zit.
   function peek() { const D = game.turn.darts, d = D.length > 1 && D.find(d => vague.has(d.id) && d.doubt && !d.manual); return d ? Board.label(d) : ''; }
@@ -426,7 +427,9 @@
     if (performance.now() - measured < 300) return;
     measured = performance.now();
     live(paused ? 'Pauze' : tracker.lost ? 'Bord kwijt' : 'Camera aan', !paused && !tracker.lost);
-    $('emptyNow').hidden = !paused;
+    // Blijft hij wachten tot het bord leeg is, dan kun je het zelf zeggen.
+    if (!detector || !detector.removing) pullSince = 0; else if (!pullSince) pullSince = performance.now();
+    $('emptyNow').hidden = !(paused || pullSince && performance.now() - pullSince > 6000);
     if (!paused && !game.turn.darts.length && !tracker.lost) $('light').textContent = Calibrate.light({ px: view.px, w: region.w, h: region.h }, region.H).join(' ');
     const i = detector.info, pc = v => Math.round(v * 100);
     $('measure').textContent = `Meting: ${paused ? 'gepauzeerd' : i.state} | raster ${pc(tracker.quality)}% | beweging ${(i.motion * 100).toFixed(1)} (max ${(i.limit * 100).toFixed(1)}) | verschil ${i.changed} (dart vanaf ${Math.round(detector.minArea)}) | ruis ${detector.noise.toFixed(1)} | ${(1000 / (pace || 66)).toFixed(0)} beelden/s | ${source.w}x${source.h}`;
@@ -953,7 +956,7 @@
   $('eyeIn').onclick = () => zoomEye(1.5); $('eyeOut').onclick = () => zoomEye(1 / 1.5); $('eyeFit').onclick = () => { eye.own = false; };
   $('nearIn').onclick = () => zoomNear(1.5); $('nearOut').onclick = () => zoomNear(1 / 1.5);
   // ---------- geluid ----------
-  document.addEventListener('click', () => { Sound.unlock(); if ($('speak').checked) Sound.load(); if ($('thud').checked || $('crowd').checked) Sound.loadFx(); }, true);
+  document.addEventListener('click', () => { if ($('speak').checked || $('thud').checked || $('crowd').checked) Sound.unlock(); if ($('speak').checked) Sound.load(); if ($('thud').checked || $('crowd').checked) Sound.loadFx(); }, true);
   for (const id of ['each', 'crowd']) { try { const v = localStorage.getItem('trebleye-' + id); if (v) $(id).checked = v === '1'; } catch (e) { /* geen opslag */ } }
   const keep = e => { try { localStorage.setItem('trebleye-' + e.target.id, e.target.checked ? '1' : '0'); } catch (x) { /* geen opslag */ } };
   $('each').onchange = e => { keep(e); if (e.target.checked && Sound.load()) Sound.load().then(() => Sound.call(['3x20'])); };

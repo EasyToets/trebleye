@@ -48,7 +48,7 @@
     }
     setEmpty(px) {
       this.empty = this.ref = this.reference(px);
-      this.prev = null; this.frames = 0; this.darts = 0; this.removing = false; this.blocked = 0; this.quiet = 0; this.odd = 0;
+      this.prev = null; this.frames = 0; this.darts = 0; this.removing = false; this.blocked = 0; this.quiet = 0; this.odd = 0; this.bare = 0; this.idle = 0;
       this.candidate = this.cand = null; this.known = null; this.list = []; this.history = this.history || []; this.peaks = this.peaks || []; this.land = 0;
       this.info = { motion: 0, limit: 0, changed: 0, state: 'kijkt' };
     }
@@ -76,7 +76,11 @@
       this.info.changed = diff.count; this.info.state = 'kijkt';
       if (this.darts || this.removing) {
         const left = this.compare(px, this.empty);
-        if (left.count < this.minArea) {
+        // Een ander lampje of een verschoven schaduw laat losse vlekjes achter. Dat telt pas als leeg zodra alle bekende darts weg zijn: van een dart buiten de ring zien we soms ook maar een vlekje.
+        const bare = this.removing && this.idle > 0 && (left.count < 8 * this.minArea && this.lump(left) < 2 * this.minArea);
+        this.bare = bare ? this.bare + 1 : 0;
+        // Zijn alle bekende darts weg en vinden we al een tijd niets anders, dan wachten we niet eeuwig.
+        if (left.count < this.minArea || this.bare >= 2 || this.idle >= 30) {
           this.setEmpty(px);
           return { type: 'cleared', image: px };
         }
@@ -148,6 +152,7 @@
         for (let i = 0; i < n; i++) if (d.mask[i]) { all++; if (now.mask[i]) gone++; if (!this.list.some(o => o !== d && o.mask[i])) { own++; if (!left.mask[i]) bare++; } }
         if (own > all * 0.12 && own > 30 ? bare <= own * 0.3 : gone <= all * 0.4) there.push(d); else d.cand = null;
       }
+      this.idle = there.length ? 0 : this.idle + 1;
       // Een dart waar we over twijfelden en die nu vrij zit, meten we opnieuw tegen het lege bord.
       for (const d of there) if (!d.clear) {
         const own = left.mask.slice(); let hid = 0, all = 0;
@@ -271,6 +276,20 @@
       let count = 0;
       for (let i = 0; i < n; i++) if (raw[i] && near[i] >= 4) { mask[i] = 1; if (near[i] >= 6 && level[i] >= this.strong) count++; }
       return { mask, level, shade, count };
+    }
+    // Hoeveel duidelijke pixels telt de grootste aaneengesloten vlek?
+    lump({ mask, level }) {
+      const { w, h } = this, seen = new Uint8Array(w * h), stack = []; let best = 0;
+      for (let s = 0; s < mask.length; s++) {
+        if (!mask[s] || seen[s]) continue;
+        let n = 0; stack.push(s); seen[s] = 1;
+        while (stack.length) {
+          const p = stack.pop(), x = p % w, y = (p / w) | 0; if (level[p] >= this.strong) n++;
+          for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) { const q = v * w + u; if (mask[q] && !seen[q]) { seen[q] = 1; stack.push(q); } }
+        }
+        if (n > best) best = n;
+      }
+      return best;
     }
     // Aantal gemarkeerde pixels in een vierkant rond elke pixel.
     crowd(m, r) {

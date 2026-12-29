@@ -23,10 +23,10 @@
     }
     async function look() {
       const w = wait, m = await call('join_match', { p_id: w.id }); if (wait !== w) return;
-      if (m && m.status === 'live') { wait = null; ready(m); } else if (!m || m.status === 'done') { wait = null; note(w.names[1] ? `${w.names[1]} kan nu niet.` : 'Deze partij is verlopen.'); }
+      if (m && m.status === 'live') { wait = null; ready(m); } else if (m && m.status !== 'done') wait = m; else { wait = null; note(w.names[1] ? `${w.names[1]} kan nu niet.` : 'Deze partij is verlopen.'); }
     }
     function ready(m) { duel = begin(m); note(''); }
-    async function join(b) { const m = await call('join_match', b); if (m && m.status === 'open') { wait = m; return plan(); } if (!m || m.status === 'done') { await load(); return note('Deze partij is al begonnen of gestopt. Vraag om een nieuwe.'); } ready(m); }
+    async function join(b) { const m = await call('join_match', b); if (m && (m.status === 'open' || m.status === 'wait')) { wait = m; return plan(); } if (!m || m.status === 'done') { await load(); return note('Deze partij is al begonnen of gestopt. Vraag om een nieuwe.'); } ready(m); }
     async function code(text) {
       const c = text.replace(/[^a-z0-9]/gi, '').toUpperCase(); if (!c) return;
       if (c.length === 10) return join({ p_code: c });
@@ -45,7 +45,9 @@
       if (!open()) return;
       const on = !!store.user; $('frOut').hidden = on; $('frIn').hidden = !on || !!wait || !!duel; $('frWait').hidden = !on || !wait; $('frReady').hidden = !duel;
       if (!on) return;
-      if (wait) { const w = wait.names[1]; $('frWaitTitle').textContent = w ? `Wachten op ${w}` : 'Stuur de link naar je vriend'; $('frWaitText').textContent = w ? `${w} ziet je uitdaging bij Online spelen. Is de app daar dicht, stuur dan zelf even een berichtje.` : 'Wie hem als eerste opent, speelt tegen jou. Houd dit scherm open.'; $('frWaitForm').textContent = tell(wait.setup); $('frSend').hidden = !wait.code; }
+      if (wait) { const w = wait.names[1]; $('frWaitTitle').textContent = w ? `Wachten op ${w}` : 'Stuur de link naar je vriend'; $('frWaitText').textContent = w ? `${w} ziet je uitdaging bij Online spelen. Is de app daar dicht, stuur dan zelf even een berichtje.` : 'Wie hem als eerste opent, speelt tegen jou. Houd dit scherm open.'; $('frWaitForm').textContent = tell(wait.setup); $('frSend').hidden = !wait.code;
+        // Alle plekken bezet: samen in de rij.
+        if (wait.status === 'wait') { $('frWaitTitle').textContent = wait.place > 1 ? `Nummer ${wait.place} in de rij` : 'Jullie zijn zo aan de beurt'; $('frWaitText').textContent = `Het is nu druk met online potjes. Zodra er plek is, begint jullie partij vanzelf. Houd dit scherm allebei open. Iets anders spelen kan altijd, maar dan verlies je je plek.`; } }
       if (duel) { $('frReadyTitle').textContent = `Jij tegen ${duel.other}`; $('frReadyForm').textContent = tell(duel.setup) + `. ${duel.me ? duel.other + ' begint' : 'Jij begint'}.`; $('frCamera').disabled = $('frHand').disabled = !!duel.gone; $('frReadyPeer').textContent = duel.gone ? `${duel.other} is gestopt.` : duel.near ? `${duel.other} is er.` : `Verbinden met ${duel.other}.`; }
       if (wait || duel || !me) return;
       $('frNews').replaceChildren(

@@ -3,7 +3,7 @@
   let ctx = null, out = null, pack = null, map = null, talking = [], loading = null, turn = 0, music = true;
   // 'ambient' speelt samen met muziek uit een andere app, maar zwijgt als de iPhone op stil staat. Bij 'playback' is het andersom.
   function session() { if (navigator.audioSession) try { navigator.audioSession.type = music ? 'ambient' : 'playback'; } catch (e) { /* oudere iPhone */ } }
-  function mix(on) { music = on; if (ctx) session(); }
+  function mix(on) { music = on; session(); }
   // Moet uit een tik van de speler komen, anders houdt de iPhone het geluid tegen.
   function unlock() {
     try {
@@ -78,5 +78,5 @@
     }).catch(() => {});
     return true;
   }
-  root.Sound = { mix, unlock, load, loadFx, land, cheer, hush, cue, call };
+  root.Sound = { mix, session, state: () => [navigator.audioSession ? navigator.audioSession.type + '/' + navigator.audioSession.state : 'geen', ctx ? ctx.state : 'uit', music ? 'muziek door' : 'muziek stop'].join(' '), unlock, load, loadFx, land, cheer, hush, cue, call };
 })(this);
