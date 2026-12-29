@@ -52,6 +52,11 @@
       <label>Speler 1 (jij) <input id="p1" name="p1" value="Speler 1" maxlength="16" autocomplete="off"></label>
       <label>Speler 2 <input id="p2" name="p2" placeholder="Leeg = alleen" maxlength="16" autocomplete="off"></label>
     </div>
+    <div class="format">
+      <div class="step"><span id="setsLabel">Sets</span><div role="group" aria-labelledby="setsLabel"><button type="button" id="setsLess" aria-label="Minder sets">−</button><b id="setsNum" aria-live="polite">1</b><button type="button" id="setsMore" aria-label="Meer sets">+</button></div><input type="hidden" name="sets" value="1"></div>
+      <div class="step"><span id="legsLabel">Legs</span><div role="group" aria-labelledby="legsLabel"><button type="button" id="legsLess" aria-label="Minder legs">−</button><b id="legsNum" aria-live="polite">1</b><button type="button" id="legsMore" aria-label="Meer legs">+</button></div><input type="hidden" name="legs" value="1"></div>
+      <p id="formatText"></p>
+    </div>
     <button type="button" id="useCamera" class="primary big"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button>
     <p id="setupMsg" class="msg" role="status"></p>
     <div class="list">
@@ -155,9 +160,10 @@
 </dialog>
 <dialog id="won">
   <h2 id="wonTitle"></h2>
+  <div id="wonScore"></div>
   <canvas id="heat" width="640" height="640" role="img" aria-label="Waar jouw darts deze partij landden"></canvas>
   <div id="wonStats"></div>
-  <div class="stack"><button id="wonNew" class="primary big">Nieuwe partij</button><button id="wonFix">Klopt niet, score verbeteren</button></div>
+  <div class="stack"><button id="wonNext" class="primary big">Volgende leg</button><button id="wonNew" class="primary big">Nog een keer</button><div class="row"><button id="wonFix">Klopt niet</button><button id="wonStop">Partij stoppen</button><button id="wonSetup">Beginscherm</button></div></div>
 </dialog>
 <dialog id="gameBox">
   <h2 id="gameTitle"></h2>

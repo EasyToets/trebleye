@@ -364,6 +364,8 @@
   }
   function onEvent(e) {
     if (seen.events.length < 50) seen.events.push({ ...e, image: undefined });
+    // Wie al weer gooit na een gewonnen leg, zit in de volgende.
+    if (e.type === 'dart' && auto) nextLeg();
     if (e.type === 'dart') {
       const x = e.x + shift.x, y = e.y + shift.y, hit = Board.scoreAt(x, y);
       e = { ...e, n: hit.n, m: hit.m, sure: e.sure && hit.margin > 2 };
@@ -379,7 +381,7 @@
       game.replace(i, { id: e.id, n: hit.n, m: hit.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure });
       if (Board.label(hit) !== was) say(`Nu beter te zien: ${was} is ${Board.label(hit)} geworden.`);
     } else if (e.type === 'removing') say('Darts worden eruit gehaald.');
-    else if (e.type === 'cleared') { if (view.drift > 4) rebuild(); if (game.turn.darts.length && endTurn()) say('Bord leeg. Volgende beurt.'); }
+    else if (e.type === 'cleared') { if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say('Bord leeg. Volgende beurt.'); }
     else if (e.type === 'blocked') {
       if (game.turn.darts.length) say('Er staat iets in beeld of het licht is anders. Ik wacht even.', true); else rebuild();
     }
@@ -440,12 +442,37 @@
     }
   }
   function won(s) {
-    $('wonTitle').textContent = `${s.players[s.winner].name} wint!`;
-    const row = (k, f) => { const d = el('div'); d.append(el('span', '', k), ...s.players.map(p => el('b', '', f(p)))); return d; };
-    $('wonStats').replaceChildren(...(s.players.length > 1 ? [row('', p => p.name)] : []), row('Gemiddeld', p => p.avg.toFixed(1).replace('.', ',')), row('Beste beurt', p => p.best), row('Darts gegooid', p => p.thrown), row('Over', p => p.left));
+    const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1, alone = s.players.length === 1, nr = v => v.toFixed(1).replace('.', ','), one = s.players.map((p, i) => Stats.one(Stats.pack(game), i));
+    $('wonTitle').textContent = alone ? { leg: 'Leg uit!', set: 'Set uit!', match: more ? 'Alles uitgegooid!' : 'Uit!' }[at.kind] : `${s.players[s.winner].name} ${{ leg: 'pakt de leg', set: 'pakt de set', match: 'wint!' }[at.kind]}`;
+    // Stand: bij meer sets telt de set, met de legs eronder.
+    $('wonScore').hidden = !more;
+    $('wonScore').replaceChildren(...s.players.map((p, i) => {
+      const d = el('div', i === s.winner ? 'on' : ''), sets = m.sets > 1;
+      d.append(el('span', '', alone ? (sets ? 'Sets' : 'Legs') : p.name), el('b', '', (sets ? at.sets : at.legs)[i] + (alone ? ' van ' + (sets ? m.sets : m.legs) : '')));
+      if (sets && m.legs > 1) d.append(el('small', '', `${at.legs[i]} ${at.legs[i] === 1 ? 'leg' : 'legs'} deze set`));
+      return d;
+    }));
+    const row = (k, f) => { const d = el('div'); d.append(el('span', '', k), ...s.players.map((p, i) => el('b', '', f(p, one[i], i)))); return d; };
+    $('wonStats').replaceChildren(...(alone ? [] : [row('', p => p.name)]), row(m.done.length ? 'Deze leg' : 'Gemiddeld', p => nr(p.avg)), ...(m.done.length ? [row('Hele partij', (p, o, i) => nr(game.total(i)))] : []),
+      row('Eerste negen', (p, o) => o.firstDarts ? nr(o.first / o.firstDarts * 3) : '–'), row('Beste beurt', p => p.best), row('Darts gegooid', p => p.thrown), row('Uitgegooid', (p, o) => o.out || '–'), ...(game.doubleOut ? [row('Dubbels raak', (p, o) => o.tries ? `${o.hits} van ${o.tries}` : '–')] : []));
+    $('wonNew').hidden = !at.over; $('wonSetup').hidden = !at.over; $('wonNext').hidden = at.over; $('wonStop').hidden = at.over;
+    $('wonNext').textContent = nextText(at);
     drawHeat('heat', game.turns.filter(t => t.p === s.winner).flatMap(t => t.darts));
     if (!$('won').open) { $('won').showModal(); confetti($('won'), 170); }
   }
+  // ---------- volgende leg ----------
+  let auto = 0;
+  const nextText = at => at.kind === 'set' ? 'Volgende set' : 'Volgende leg';
+  function stopCount() { clearInterval(auto); auto = 0; }
+  function nextLeg() { stopCount(); $('won').close(); game = Object.assign(game.follow(), { id: mine.id(), at: Date.now(), demo: game.demo }); wasLeft = []; say('Volgende leg. Gooi maar.'); render(); }
+  // Darts uit het bord na een gewonnen leg: de volgende begint vanzelf, tenzij je iets aantikt.
+  function countNext() {
+    const s = game.state(), at = game.score(s.winner); if (at.over || auto) return;
+    won(s); let left = 10; const tick = () => { if (!left) return nextLeg(); $('wonNext').textContent = `${nextText(at)} (${left--})`; };
+    auto = setInterval(tick, 1000); tick();
+  }
+  function rematch() { stopCount(); $('won').close(); game = Object.assign(game.again(), { id: mine.id(), at: Date.now(), demo: game.demo }); wasLeft = []; say('Nieuwe partij. Gooi maar.'); render(); }
+  function leave() { stopCount(); $('won').close(); stopSource(); game = null; offerResume(); show('setup'); }
   function finishTurn(s) {
     if (s.winner !== null) won(s);
     const text = s.winner !== null ? `${s.players[s.winner].name} wint!` : s.turn.bust ? 'Dood' : String(s.turn.sum);
@@ -456,9 +483,9 @@
   function callTurn(s, wait) {
     shout(s);
     if (!speak) return;
-    const key = s.winner !== null ? 'match' : s.turn.bust ? 'bust' : String(s.turn.sum);
+    const key = s.winner !== null ? game.score(s.winner).kind : s.turn.bust ? 'bust' : String(s.turn.sum);
     if (Sound.call([key], wait) || !window.speechSynthesis) return;
-    const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', leg: 'Game shot, and the leg!', set: 'Game shot, and the set!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
 
   // ---------- spel ----------
@@ -466,12 +493,14 @@
     const f = $('form').elements; keepForm();
     speak = f.speak.checked; thud = f.thud.checked;
     const players = [f.p1.value.trim() || 'Speler 1', f.p2.value.trim()].filter(Boolean);
-    return Object.assign(new Game({ start: +f.start.value, players, doubleOut: f.double.checked }), { id: mine.id(), at: Date.now(), demo: !!source && source.kind === 'demo' });
+    return Object.assign(new Game({ start: +f.start.value, players, doubleOut: f.double.checked, match: { sets: +f.sets.value, legs: +f.legs.value, first: 0, done: [], sums: [] } }), { id: mine.id(), at: Date.now(), demo: !!source && source.kind === 'demo' });
   }
   const KEY = 'raakpunt-partij';
   function save(s) {
     if (!mine.keep(game, s.winner !== null)) say('Dit potje kan niet worden bewaard: de opslag van je browser is vol of uitgeschakeld.', true);
-    try { if (s.winner !== null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(game)); } catch (e) { /* geen opslag */ }
+    // Na een gewonnen leg kun je later verder bij de volgende.
+    const keep = s.winner === null ? game : game.score(s.winner).over ? null : Object.assign(game.follow(), { id: mine.id(), at: Date.now(), demo: game.demo });
+    try { if (keep) localStorage.setItem(KEY, JSON.stringify(keep)); else localStorage.removeItem(KEY); } catch (e) { /* geen opslag */ }
   }
   let shown = 0, tab = 'map', wasLeft = [], wasTurn = -1;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -509,7 +538,9 @@
   function render() {
     const s = game.state(), me = s.players[s.turn.p];
     const way = s.turn.over ? null : Learn.checkout(me.left, 3 - game.turn.darts.length, game.doubleOut);
-    $('match').textContent = game.start + (game.doubleOut ? ' dubbel uit' : ' vrij uit');
+    const m = game.match, at = game.score(s.winner), more = m.sets * m.legs > 1;
+    if (s.winner === null && auto) stopCount();
+    $('match').textContent = more ? `${game.start}, ${m.sets > 1 ? `set ${at.set}, ` : ''}leg ${at.leg}` : game.start + (game.doubleOut ? ' dubbel uit' : ' vrij uit');
     save(s);
     const nr = v => v.toFixed(1).replace('.', ',');
     $('scores').replaceChildren(...s.players.map((p, i) => {
@@ -518,7 +549,9 @@
       // Laatste beurten als staafjes: vol is 180.
       const bars = el('div', 'bars'), list = p.sums.slice(-10); bars.setAttribute('aria-hidden', 'true');
       for (let k = 0; k < 10; k++) { const v = list[k], bar = el('i', v >= 100 ? 'ton' : ''); bar.style.height = v == null ? '2px' : Math.max(3, v / 180 * 26) + 'px'; bars.append(bar); }
-      const left = el('b', '', p.left); d.append(el('span', 'name', p.name), left, ...(s.players.some(q => q.sums.length) ? [bars] : []), facts);
+      const left = el('b', '', p.left), name = el('span', 'name', p.name);
+      if (more && s.players.length > 1) { const e = el('em', '', m.sets > 1 ? `${at.sets[i]} | ${at.legs[i]}` : at.legs[i]); e.setAttribute('aria-label', (m.sets > 1 ? `${at.sets[i]} sets, ` : '') + `${at.legs[i]} legs`); name.prepend(e); }
+      d.append(name, left, ...(s.players.some(q => q.sums.length) ? [bars] : []), facts);
       if (on && game.turns.length !== wasTurn && s.players.length > 1) d.classList.add('up');
       if (wasLeft[i] != null && wasLeft[i] !== p.left) countTo(left, wasLeft[i], p.left);
       wasLeft[i] = p.left;
@@ -540,7 +573,7 @@
     const landed = game.turn.darts.length > shown;
     shown = game.turn.darts.length;
     $('slots').replaceChildren(...slots, el('div', s.turn.bust ? 'sum dead' : 'sum', s.turn.bust ? 'Dood' : s.turn.sum));
-    $('next').textContent = s.winner !== null ? 'Nieuwe partij' : 'Volgende beurt';
+    $('next').textContent = s.winner !== null ? 'Verder' : 'Volgende beurt';
     $('tabs').hidden = $('empty').hidden = $('recal').hidden = $('report').hidden = $('measure').hidden = !source;
     if (!source) { tab = 'map'; $('emptyNow').hidden = true; $('light').textContent = ''; live('Met de hand', false); }
     $('map').hidden = tab !== 'map'; $('camView').hidden = tab === 'map';
@@ -677,10 +710,11 @@
   $('pickMiss').onclick = () => commit({ n: 0, m: 0 });
   $('pickCancel').onclick = () => $('picker').close();
   $('undo').onclick = () => { game.undo(); say(''); render(); };
-  $('next').onclick = () => { if (!nextTurn()) game = newGame(); say(''); render(); };
-  $('wonNew').onclick = () => { $('won').close(); $('next').click(); };
-  $('wonFix').onclick = () => $('won').close();
-  $('empty').onclick = $('emptyNow').onclick = inMenu(() => { rebuild(); if (game.turn.darts.length) nextTurn(); say('Oké, dit is het lege bord.'); render(); });
+  $('next').onclick = () => { const s = game.state(); if (s.winner !== null) return won(s); nextTurn(); say(''); render(); };
+  $('wonNext').onclick = nextLeg; $('wonNew').onclick = rematch; $('wonStop').onclick = $('wonSetup').onclick = leave;
+  $('wonFix').onclick = () => { stopCount(); $('won').close(); };
+  $('won').oncancel = stopCount;
+  $('empty').onclick = $('emptyNow').onclick = inMenu(() => { rebuild(); if (game.state().winner !== null) return countNext(); if (game.turn.darts.length) nextTurn(); say('Oké, dit is het lege bord.'); render(); });
   $('recal').onclick = inMenu(() => { if (source.kind === 'file') video.pause(); detector = null; calibrate(true); });
   $('quit').onclick = inMenu(() => { stopSource(); game = null; offerResume(); show('setup'); });
   $('calFind').onclick = () => { manual = locked = known = false; turned = tries = zooms = 0; steady = null; eye.own = false; source.ownZoom = false; };
@@ -712,14 +746,24 @@
   addEventListener('appinstalled', () => { $('install').hidden = true; });
   $('install').onclick = () => { if (offer) { offer.prompt(); offer = null; $('install').hidden = true; } else $('installBox').showModal(); };
   $('installClose').onclick = () => $('installBox').close();
+  // Sets en legs kiezen.
+  function formatText() {
+    const f = $('form').elements, sets = +f.sets.value, legs = +f.legs.value, n = (v, one, many) => v === 1 ? 'één ' + one : v + ' ' + many, two = f.p2.value.trim();
+    for (const k of ['sets', 'legs']) { $(k + 'Num').textContent = f[k].value; $(k + 'Less').disabled = +f[k].value <= 1; $(k + 'More').disabled = +f[k].value >= MOST[k]; }
+    $('formatText').textContent = sets * legs === 1 ? 'Je speelt één leg.' : !two ? `Je speelt ${n(sets * legs, 'leg', 'legs')} achter elkaar.` : sets === 1 ? `Wie het eerst ${legs} legs wint, wint de partij.` : `Wie het eerst ${sets} sets wint, wint de partij. Een set is ${legs === 1 ? 'één gewonnen leg' : legs + ' gewonnen legs'}.`;
+  }
+  const MOST = { sets: 7, legs: 11 };
+  for (const k of ['sets', 'legs']) for (const [b, d] of [['Less', -1], ['More', 1]]) $(k + b).onclick = () => { const i = $('form').elements[k]; i.value = Math.max(1, Math.min(MOST[k], +i.value + d)); formatText(); };
+  $('p2').oninput = formatText;
   // Keuzes onthouden.
-  function keepForm() { const f = $('form').elements; try { localStorage.setItem('trebleye-keuzes', JSON.stringify({ start: f.start.value, p1: f.p1.value, p2: f.p2.value, auto: f.auto.checked, double: f.double.checked, caller: f.speak.checked, thud: f.thud.checked })); } catch (e) { /* geen opslag */ } }
+  function keepForm() { const f = $('form').elements; try { localStorage.setItem('trebleye-keuzes', JSON.stringify({ start: f.start.value, sets: f.sets.value, legs: f.legs.value, p1: f.p1.value, p2: f.p2.value, auto: f.auto.checked, double: f.double.checked, caller: f.speak.checked, thud: f.thud.checked })); } catch (e) { /* geen opslag */ } }
   try {
     const k = JSON.parse(localStorage.getItem('trebleye-keuzes')), f = $('form').elements;
-    if (k) { f.start.value = k.start; f.p1.value = k.p1; f.p2.value = k.p2; for (const c of ['auto', 'double']) f[c].checked = k[c]; f.speak.checked = k.caller !== false; f.thud.checked = k.thud !== false; }
+    if (k) { f.start.value = k.start; f.p1.value = k.p1; f.p2.value = k.p2; f.sets.value = k.sets || 1; f.legs.value = k.legs || 1; for (const c of ['auto', 'double']) f[c].checked = k[c]; f.speak.checked = k.caller !== false; f.thud.checked = k.thud !== false; }
   } catch (e) { /* geen opslag */ }
+  formatText();
   $('calAuto').checked = $('auto').checked;
-  function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && s.turns.some(t => t.darts.length)); return s; }
+  function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && (s.turns.some(t => t.darts.length) || s.match && s.match.done.length)); return s; }
   $('resume').onclick = () => { game = Object.assign(new Game(), offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; $('resume').hidden = true; setupMsg('Partij geladen. Kies nu je beeld.'); };
   const mine = Mine({ $, el, show, drawHeat, named: name => { if (/^(Speler 1)?$/.test($('p1').value.trim())) $('p1').value = name; } });
   offerResume(); drawBoards(true);

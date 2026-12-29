@@ -1,8 +1,8 @@
 // X01-telling. Alles wordt steeds herberekend uit de gegooide darts, dus verbeteren en terugdraaien klopt altijd.
 (function (root) {
   class Game {
-    constructor({ start = 501, players = ['Speler 1'], doubleOut = true } = {}) {
-      Object.assign(this, { start, players, doubleOut, turns: [{ p: 0, darts: [] }] });
+    constructor({ start = 501, players = ['Speler 1'], doubleOut = true, first = 0, match = null } = {}) {
+      Object.assign(this, { start, players, doubleOut, match: match || { sets: 1, legs: 1, first, done: [], sums: [] }, turns: [{ p: first, darts: [] }] });
     }
     get turn() { return this.turns[this.turns.length - 1]; }
     state() {
@@ -24,6 +24,34 @@
       }
       for (const s of st) s.avg = s.thrown ? s.scored / s.thrown * 3 : 0;
       return { players: st, winner, turn: last };
+    }
+    // Stand in sets en legs. Elke leg is een eigen potje; match.done onthoudt wie de vorige legs won, zodat verbeteren blijft kloppen.
+    score(winner = this.state().winner) {
+      const m = this.match, n = this.players.length, o = { sets: Array(n).fill(0), legs: Array(n).fill(0), set: 1, leg: 1, over: false, kind: null };
+      for (const w of winner === null ? m.done : [...m.done, winner]) {
+        if (o.kind === 'set') { o.legs = Array(n).fill(0); o.set++; o.leg = 1; } else if (o.kind) o.leg++;
+        o.legs[w]++; o.kind = 'leg';
+        if (o.legs[w] >= m.legs) { o.sets[w]++; o.kind = 'set'; if (o.sets[w] >= m.sets) { o.kind = 'match'; o.over = true; } }
+      }
+      if (winner === null && o.kind) { if (o.kind === 'set') { o.legs = Array(n).fill(0); o.set++; o.leg = 1; } else o.leg++; o.kind = null; }
+      return o;
+    }
+    // Gemiddelde over de hele partij, deze leg meegerekend.
+    total(p) {
+      const s = this.state().players[p], a = this.match.sums[p] || [0, 0], n = a[1] + s.thrown;
+      return n ? (a[0] + s.scored) / n * 3 : 0;
+    }
+    // De volgende leg. Per leg en per set begint een ander.
+    follow() {
+      const s = this.state(), done = [...this.match.done, s.winner], sums = s.players.map((p, i) => { const a = this.match.sums[i] || [0, 0]; return [a[0] + p.scored, a[1] + p.thrown]; });
+      const g = new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, match: { ...this.match, done, sums } }), at = g.score(null);
+      g.turns[0].p = (this.match.first + at.set + at.leg - 2) % this.players.length;
+      return g;
+    }
+    // Dezelfde partij opnieuw; nu begint de ander.
+    again() {
+      const m = this.match, first = (m.first + 1) % this.players.length;
+      return new Game({ start: this.start, players: this.players, doubleOut: this.doubleOut, first, match: { sets: m.sets, legs: m.legs, first, done: [], sums: [] } });
     }
     add(dart) {
       if (this.state().turn.over) return false;
