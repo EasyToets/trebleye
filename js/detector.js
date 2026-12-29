@@ -49,7 +49,7 @@
     setEmpty(px) {
       this.empty = this.ref = this.reference(px);
       this.prev = null; this.frames = 0; this.darts = 0; this.removing = false; this.blocked = 0; this.quiet = 0; this.odd = 0;
-      this.candidate = null; this.known = null; this.list = []; this.history = this.history || []; this.peaks = this.peaks || []; this.land = 0;
+      this.candidate = this.cand = null; this.known = null; this.list = []; this.history = this.history || []; this.peaks = this.peaks || []; this.land = 0;
       this.info = { motion: 0, limit: 0, changed: 0, state: 'kijkt' };
     }
     reference(px) { return Object.assign(reference(px, this.w, this.h), { lean: this.lean }); }
@@ -141,42 +141,39 @@
 
     // Darts gaan een voor een uit het bord. Komt er een dart tevoorschijn die verstopt zat, dan tellen we die alsnog.
     pulling(px, left) {
-      const now = this.compare(px, this.ref), n = this.w * this.h, rest = left.mask.slice();
-      let there = 0, last = null;
+      const now = this.compare(px, this.ref), n = this.w * this.h, rest = left.mask.slice(), there = [];
       for (const d of this.list) {
-        let all = 0, gone = 0;
-        for (let i = 0; i < n; i++) if (d.mask[i]) { all++; if (now.mask[i]) gone++; }
-        if (gone > all * 0.4) continue;
-        there++; last = d;
+        // Kijk alleen naar het stuk dat van deze dart zelf is: waar darts elkaar bedekken verandert er niets als er een weggaat.
+        let all = 0, gone = 0, own = 0, bare = 0;
+        for (let i = 0; i < n; i++) if (d.mask[i]) { all++; if (now.mask[i]) gone++; if (!this.list.some(o => o !== d && o.mask[i])) { own++; if (!left.mask[i]) bare++; } }
+        if (own > all * 0.12 && own > 30 ? bare <= own * 0.3 : gone <= all * 0.4) there.push(d); else d.cand = null;
       }
-      const only = there === 1 && !last.clear ? last : null; // deze was half verstopt: nu goed te zien
-      if (!only) for (const d of this.list) {
-        let all = 0, gone = 0;
-        for (let i = 0; i < n; i++) if (d.mask[i]) { all++; if (now.mask[i]) gone++; }
-        if (gone > all * 0.4) continue;
-        const near = this.crowd(d.mask, 6);
-        for (let i = 0; i < n; i++) if (near[i]) rest[i] = 0;
+      // Een dart waar we over twijfelden en die nu vrij zit, meten we opnieuw tegen het lege bord.
+      for (const d of there) if (!d.clear) {
+        const own = left.mask.slice(); let hid = 0, all = 0;
+        for (const o of there) if (o !== d) { const near = this.crowd(o.mask, 6); for (let i = 0; i < n; i++) if (near[i]) { if (d.mask[i]) hid++; own[i] = 0; } }
+        for (let i = 0; i < n; i++) all += d.mask[i];
+        if (hid > all * 0.1) continue; // zit nog tegen een andere dart aan
+        const got = this.again(own, left, d); if (!got) continue;
+        const [x, y] = got, hit = Board.scoreAt(x, y); Object.assign(d, { x, y, clear: true });
+        return { type: 'fix', id: this.list.indexOf(d), x, y, n: hit.n, m: hit.m, sure: hit.margin > 2.5 };
       }
-      let strong = 0;
-      for (let i = 0; i < n; i++) if (rest[i] && left.level[i] >= this.strong) strong++;
-      const tip = strong >= this.minArea ? this.findTip(rest, left.level, left.shade) : null;
-      if (!tip || !tip.clear) { this.candidate = null; return null; }
-      const [x, y] = Board.apply(this.inv, tip.x, tip.y), hit = Board.scoreAt(x, y);
-      const same = this.candidate && Math.hypot(x - this.candidate[0], y - this.candidate[1]) < 5;
-      this.candidate = [x, y];
-      if (!same || !hit.m) return null;
-      this.candidate = null;
-      const out = { x, y, n: hit.n, m: hit.m, sure: hit.margin > 2.5 };
-      if (only) {
-        only.clear = true;
-        if (Math.hypot(only.x - x, only.y - y) < 4) return null;
-        only.x = x; only.y = y;
-        return { type: 'fix', id: this.list.indexOf(only), ...out };
-      }
-      if (this.darts >= 3 || this.list.some(d => Math.hypot(d.x - x, d.y - y) < 8)) return null;
+      if (there.length === 1 && !there[0].clear) return null; // wacht op een goede meting van deze
+      for (const d of there) { const near = this.crowd(d.mask, 6); for (let i = 0; i < n; i++) if (near[i]) rest[i] = 0; }
+      const got = this.again(rest, left, this); if (!got) return null;
+      const [x, y] = got, hit = Board.scoreAt(x, y);
+      if (!hit.m || this.darts >= 3 || this.list.some(d => Math.hypot(d.x - x, d.y - y) < 8)) return null;
       this.darts++; this.ref = this.reference(px);
       this.list = this.list.filter(() => false).concat({ mask: rest, x, y, clear: true });
-      return { type: 'dart', late: true, id: -1, ...out };
+      return { type: 'dart', late: true, id: -1, x, y, n: hit.n, m: hit.m, sure: hit.margin > 2.5 };
+    }
+    // Meet een dart in dit gebied; geldt pas als hij twee keer op dezelfde plek uitkomt.
+    again(area, left, keep) {
+      let strong = 0;
+      for (let i = 0; i < area.length; i++) if (area[i] && left.level[i] >= this.strong) strong++;
+      const tip = strong >= this.minArea ? this.findTip(area, left.level, left.shade) : null, was = keep.cand;
+      keep.cand = tip && tip.clear ? Board.apply(this.inv, tip.x, tip.y) : null;
+      return was && keep.cand && Math.hypot(keep.cand[0] - was[0], keep.cand[1] - was[1]) < 5 ? keep.cand : null;
     }
 
     moving(px) {

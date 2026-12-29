@@ -325,7 +325,7 @@
     const habit = detector && detector.habit; // geleerde hoek van je darts meenemen
     detector = new Detector(region); if (habit) detector.habit = habit;
     tracker = new Tracker(region, H, crop);
-    view = tracker.next(); detector.setEmpty(view.px);
+    view = tracker.next(); detector.setEmpty(view.px); vague.clear();
     paused = false; return true;
   }
   async function start() {
@@ -365,6 +365,9 @@
     pace += 0.1 * (Math.max(spent + 5, 66) - pace);
     timer = setTimeout(loop, Math.max(5, 66 - spent));
   }
+  const vague = new Set();
+  // De dart die nog nagemeten moet worden, als er meer dan een in het bord zit.
+  function peek() { const D = game.turn.darts, d = D.length > 1 && D.find(d => vague.has(d.id) && d.doubt && !d.manual); return d ? Board.label(d) : ''; }
   function onEvent(e) {
     if (seen.events.length < 50) seen.events.push({ ...e, image: undefined });
     // Wie al weer gooit na een gewonnen leg, zit in de volgende.
@@ -381,14 +384,18 @@
       const s = game.state();
       say(e.late ? `Verstopte dart gevonden: ${Board.label(e)}` : e.sure ? `Gezien: ${Board.label(e)}` : `Ik twijfel over ${Board.label(e)}. Tik erop als het niet klopt.`, !e.sure);
       if (s.turn.over) finishTurn(s);
+      // Een dart die half verstopt zit, is pas goed te meten als er een andere weg is.
+      if (!e.late && !e.clear && !e.sure) vague.add(e.id);
+      if (s.turn.over && !s.turn.bust && s.winner === null && peek()) say(`${peek()} zit half verstopt. Haal eerst een andere dart eruit en stap even opzij, dan meet ik opnieuw.`, true);
     } else if (e.type === 'fix') {
+      vague.delete(e.id);
       const i = game.turn.darts.findIndex(d => d.id === e.id && !d.manual), x = e.x + shift.x, y = e.y + shift.y, hit = Board.scoreAt(x, y);
       if (i < 0) return;
       const was = Board.label(game.turn.darts[i]);
       game.replace(i, { id: e.id, n: hit.n, m: hit.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure });
-      if (Board.label(hit) !== was) say(`Nu beter te zien: ${was} is ${Board.label(hit)} geworden.`);
-    } else if (e.type === 'removing') say('Darts worden eruit gehaald.');
-    else if (e.type === 'cleared') { if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say(!myTurn() ? `${other()} gooit.` : 'Bord leeg. Volgende beurt.'); }
+      say(Board.label(hit) !== was ? `Nu beter te zien: ${was} is ${Board.label(hit)} geworden.` : `Nagemeten: ${was} klopt.`);
+    } else if (e.type === 'removing') say(peek() ? `Ik meet ${peek()} opnieuw. Stap even opzij.` : 'Darts worden eruit gehaald.', !!peek());
+    else if (e.type === 'cleared') { vague.clear(); if (view.drift > 4) rebuild(); if (game.state().winner !== null) countNext(); else if (game.turn.darts.length && endTurn()) say(!myTurn() ? `${other()} gooit.` : 'Bord leeg. Volgende beurt.'); }
     else if (e.type === 'blocked') {
       if (game.turn.darts.length) say('Er staat iets in beeld of het licht is anders. Ik wacht even.', true); else rebuild();
     }
