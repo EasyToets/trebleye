@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#131417">
+<meta name="theme-color" content="#0d261e">
 <title>Trebleye</title>
 <link rel="manifest" href="app.webmanifest">
 <link rel="icon" type="image/png" href="app/icoon-192.png">
@@ -12,14 +12,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Trebleye">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="claude:search" content="Dartsteller die via de camera of een video meekijkt, ziet waar darts landen en 301, 501 of 701 aftelt. De app zoekt en kalibreert het bord zelf en je verbetert scores met een tik. Donkere arena met een getekend dartbord waarin geraakte vakken oplichten, en een wit scorevlak met heel grote cijfers voor wie aan de beurt is. Automatic darts scorer, dart scoreboard, autoscoring.">
+<meta name="claude:search" content="Dartsteller die via de camera of een video meekijkt, ziet waar darts landen en 301, 501 of 701 aftelt. De app zoekt en kalibreert het bord zelf en je verbetert scores met een tik. Diepgroen met een getekend dartbord waarin geraakte vakken oplichten, en een sisalkleurig scorevlak met heel grote cijfers voor wie aan de beurt is. Automatic darts scorer, dart scoreboard, autoscoring.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400..800&family=Sofia+Sans+Extra+Condensed:wght@500..800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <symbol id="logo" viewBox="0 0 48 48"><path d="M2 24C8 12.5 15.5 7 24 7s16 5.5 22 17c-6 11.5-13.5 17-22 17S8 35.5 2 24Z" fill="#fff"/><circle cx="24" cy="24" r="14" fill="#131417"/><circle cx="24" cy="24" r="10.5" fill="none" stroke="#e0343a" stroke-width="4" stroke-dasharray="6.6 6.594" transform="rotate(-108 24 24)"/><circle cx="24" cy="24" r="4" fill="#fff"/></symbol>
+  <symbol id="logo" viewBox="0 0 48 48"><path d="M2 24C8 12.5 15.5 7 24 7s16 5.5 22 17c-6 11.5-13.5 17-22 17S8 35.5 2 24Z" fill="#e8d6ab"/><circle cx="24" cy="24" r="14" fill="#0d261e"/><circle cx="24" cy="24" r="10.5" fill="none" stroke="#e8d6ab" stroke-width="3" stroke-dasharray="6.6 6.594" transform="rotate(-108 24 24)"/><circle cx="24" cy="24" r="4" fill="#c42a2e"/></symbol>
   <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3.500L9 5.500h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="12.5" height="12" rx="2"/><path d="m15.5 11 5.5-3v8l-5.5-3"/></symbol>
@@ -37,16 +37,15 @@
   </g></defs></svg>
 <main id="setup" class="view">
   <div class="poster">
-    <canvas id="hero" width="1100" height="1100" role="img" aria-label="Dartbord met drie darts in de triple 20"></canvas>
-    <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><h1>Trebleye</h1></div>
-    <p>Jij gooit. Het oog telt.</p>
+    <canvas id="hero" width="1700" height="1700" role="img" aria-label="Dartbord met drie darts in de triple 20"></canvas>
   </div>
+  <h1>Trebleye</h1>
   <div class="home">
-    <button type="button" id="resume" hidden>Vorige partij hervatten</button>
+    <button type="button" id="goPlay"><b>Speel</b><small>501, Cricket en meer</small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+    <button type="button" id="resume" hidden><b>Verder met je partij</b><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+    <button type="button" id="goTrain"><b>Training</b><small>Drie spellen, met je eigen records</small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+    <button type="button" id="goOnline" hidden><b>Online</b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
     <div class="mine"><button type="button" id="me"><span class="top"><b></b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></span><span id="meFacts"></span></button><button type="button" id="login" hidden>Inloggen</button></div>
-    <button type="button" id="goPlay" class="tile"><b>Speel nu</b><small>501, Cricket en meer, ook tegen een bot</small></button>
-    <button type="button" id="goTrain" class="tile"><b>Training</b><small>Drie spellen, met je eigen records</small></button>
-    <button type="button" id="goOnline" class="tile" hidden><b>Speel online</b><small></small></button>
     <div class="list links">
       <button type="button" id="full" hidden><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg><span>Volledig scherm</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
       <button type="button" id="install" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Zet als app op je telefoon</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>

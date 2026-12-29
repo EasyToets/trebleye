@@ -265,16 +265,16 @@
     if (H && (locked || pointsOn())) grid(cctx, H, u);
     // Punten alleen tonen als je ze nodig hebt.
     if (pointsOn() && (manual || tries >= 8 || !isAuto())) points.forEach(([x, y], i) => {
-      cctx.beginPath(); cctx.arc(x, y, 13 * u, 0, 7); cctx.lineWidth = 3 * u; cctx.strokeStyle = '#ff4d53'; cctx.stroke();
+      cctx.beginPath(); cctx.arc(x, y, 13 * u, 0, 7); cctx.lineWidth = 3 * u; cctx.strokeStyle = '#e8d6ab'; cctx.stroke();
       cctx.font = `bold ${15 * u}px sans-serif`; cctx.textAlign = 'center';
       const ty = y + (i === 2 ? 28 : -26) * u;
-      cctx.lineWidth = 4 * u; cctx.strokeStyle = '#000'; cctx.strokeText(Board.CAL[i].label, x, ty); cctx.fillStyle = '#ff4d53'; cctx.fillText(Board.CAL[i].label, x, ty);
+      cctx.lineWidth = 4 * u; cctx.strokeStyle = '#000'; cctx.strokeText(Board.CAL[i].label, x, ty); cctx.fillStyle = '#e8d6ab'; cctx.fillText(Board.CAL[i].label, x, ty);
     });
     if (drag >= 0) { // vergrootglas
       const [x, y] = points[drag], r = 62 * u, z = 3, [l, t] = toSource([0, 0]), [rr] = toSource([cal.width, 0]), lx = x > eye.x ? l + r + 8 * u : rr - r - 8 * u, ly = t + r + 8 * u;
       cctx.save(); cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7); cctx.clip(); cctx.fillStyle = '#000'; cctx.fillRect(lx - r, ly - r, 2 * r, 2 * r);
       cctx.drawImage(source.el, lx - x * z, ly - y * z, source.w * z, source.h * z); cctx.restore();
-      cctx.lineWidth = 2 * u; cctx.strokeStyle = '#ff4d53'; cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7);
+      cctx.lineWidth = 2 * u; cctx.strokeStyle = '#e8d6ab'; cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7);
       cctx.moveTo(lx - 14 * u, ly); cctx.lineTo(lx + 14 * u, ly); cctx.moveTo(lx, ly - 14 * u); cctx.lineTo(lx, ly + 14 * u); cctx.stroke();
     }
   }
@@ -674,24 +674,23 @@
     const c = $('call'), sum = s.turn.sum; if (s.winner !== null) return;
     if (game.kind) {
       c.replaceChildren(el('b', '', sum || 'Mis'), ...(sum ? [el('span', '', (sum === 1 ? 'mark' : 'marks') + (s.turn.points ? `, ${s.turn.points} punten` : ''))] : []));
-      c.className = ''; void c.offsetWidth; c.className = !sum ? 'go bust' : sum >= 7 ? 'go ton' : 'go'; if (sum >= 7) confetti(document.body, sum === 9 ? 160 : 70);
+      c.className = ''; void c.offsetWidth; c.className = !sum ? 'go bust' : sum >= 7 ? 'go ton' : 'go';
       clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, sum >= 7 ? 2300 : 1500); return;
     }
     if (game.mode && (game.mode !== 'ladder' || s.turn.out)) {
       const good = game.mode === 'dubbel' ? s.turn.hits > 0 : s.turn.out || sum > 0; c.replaceChildren(el('b', '', game.mode === 'ladder' ? 'Uit!' : game.mode === 'dubbel' ? (sum > 0 ? '+' : '') + sum : sum ? sum + ' raak' : 'Mis'));
-      c.className = ''; void c.offsetWidth; c.className = good ? 'go' : 'go bust'; if (s.turn.out || s.turn.hits === 3) confetti(document.body, 70);
+      c.className = ''; void c.offsetWidth; c.className = good ? 'go' : 'go bust';
       clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, 1500); return;
     }
-    c.replaceChildren(el('b', '', s.turn.bust ? 'Dood' : sum), ...(sum >= 100 && !s.turn.bust ? [el('span', '', sum === 180 ? 'Maximum!' : sum >= 140 ? 'Wat een beurt!' : 'Ton!')] : []));
+    c.replaceChildren(el('b', '', s.turn.bust ? 'Dood' : sum), ...(sum === 180 && !s.turn.bust ? [el('span', '', 'Maximum')] : []));
     c.className = ''; void c.offsetWidth; c.className = s.turn.bust ? 'go bust' : sum === 180 ? 'go ton max' : sum >= 100 ? 'go ton' : 'go';
-    if (sum >= 140 && !s.turn.bust) confetti(document.body, sum === 180 ? 160 : 70);
     clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, sum >= 100 ? 2300 : 1500);
   }
   // Snippers in de kleuren van het bord.
   function confetti(home, count) {
     if (calm.matches) return;
     const c = $('fx'), g = c.getContext('2d'); home.append(c); c.hidden = false; c.width = innerWidth; c.height = innerHeight;
-    const run = c.run = {}, bits = Array.from({ length: count }, () => { const a = Math.random() * 6.283, v = 5 + Math.random() * 13; return { x: c.width / 2, y: c.height * .42, vx: Math.cos(a) * v * .8, vy: Math.sin(a) * v - 6, w: 5 + Math.random() * 7, a, s: Math.random() * .3 - .15, col: ['#e0343a', '#f5f5f3', '#17885a', '#ead9b0'][Math.random() * 4 | 0] }; });
+    const run = c.run = {}, bits = Array.from({ length: count }, () => { const a = Math.random() * 6.283, v = 5 + Math.random() * 13; return { x: c.width / 2, y: c.height * .42, vx: Math.cos(a) * v * .8, vy: Math.sin(a) * v - 6, w: 5 + Math.random() * 7, a, s: Math.random() * .3 - .15, col: ['#c42a2e', '#f4ecda', '#e8d6ab'][Math.random() * 4 | 0] }; });
     let last = performance.now();
     animate(2600, t => {
       if (c.run !== run) return false;
@@ -764,17 +763,17 @@
   }
   let aim = null;
   const dim = document.createElement('canvas'); dim.width = dim.height = 900;
-  const poster = document.createElement('canvas'); poster.width = poster.height = 1100;
+  const poster = document.createElement('canvas'); poster.width = poster.height = 1700;
   // Dart op zijn plek; f = 1 is nog onderweg, 0 is geland.
   function fly(g, size, x, y, dx, dy, f) { g.globalAlpha = 1 - f; Draw.dart(g, size, 226, x + dx * f * 1.6, y + dy * f * 1.6, dx * (1 + f * .5), dy * (1 + f * .5)); g.globalAlpha = 1; }
   const slow = t => Math.max(0, 1 - Math.min(1, t)) ** 2;
   function drawHero(t) {
-    const g = $('hero').getContext('2d'); g.clearRect(0, 0, 1100, 1100); g.drawImage(poster, 0, 0);
-    [[-9, -101, -62, 92], [2, -104, 4, 112], [11, -100, 70, 84]].forEach((d, i) => { const p = t * 4.2 - i * 1.3 - .3; if (p > 0) fly(g, 1100, ...d, slow(p)); });
+    const g = $('hero').getContext('2d'); g.clearRect(0, 0, 1700, 1700); g.drawImage(poster, 0, 0);
+    [[-9, -101, -62, 92], [2, -104, 4, 112], [11, -100, 70, 84]].forEach((d, i) => { const p = t * 4.2 - i * 1.3 - .3; if (p > 0) fly(g, 1700, ...d, slow(p)); });
   }
   const clear = document.createElement('canvas'); clear.width = clear.height = 900;
   function paintBoards() {
-    Draw.board(poster.getContext('2d'), 1100, 226);
+    Draw.board(poster.getContext('2d'), 1700, 226);
     // Het bord ligt iets in de schaduw, zodat geraakte vakken en de warmtekaart eruit springen.
     for (const [c, mid, edge] of [[dim, .06, .34], [clear, .3, .3]]) {
       const g = c.getContext('2d'); Draw.board(g, 900, 226);
@@ -827,7 +826,7 @@
       img.data.set([a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, 225 * Math.min(1, (f - .16) * 2.2)], i * 4);
     });
     q.putImageData(img, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, S, S); Draw.lines(g, S, mm);
-    if (at.length <= 120) for (const p of at) { g.beginPath(); g.arc(S / 2 + p[0] * S / 2 / mm, S / 2 + p[1] * S / 2 / mm, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#131417'; g.stroke(); }
+    if (at.length <= 120) for (const p of at) { g.beginPath(); g.arc(S / 2 + p[0] * S / 2 / mm, S / 2 + p[1] * S / 2 / mm, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#0d261e'; g.stroke(); }
   }
 
   // ---------- met de hand invoeren of verbeteren ----------
@@ -909,7 +908,7 @@
   $('useVideo').onclick = () => $('file').click();
   $('file').onchange = e => { if (e.target.files[0]) useFile(e.target.files[0]); e.target.value = ''; };
   $('useDemo').onclick = useDemo;
-  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op + om een dart in te voeren.' : `${other()} gooit. Jij bent zo.`); };
+  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op een leeg vak om een dart in te voeren.' : `${other()} gooit. Jij bent zo.`); };
   $('useNone').onclick = $('frHand').onclick = byHand; $('frCamera').onclick = useCamera;
   $('calOk').onclick = start;
   $('calBack').onclick = () => { if (duel && !duel.on) { stopSource(); return show('friends'); } if (game && how !== 'loaded') return start(); stopSource(); openCreate(); };
@@ -997,5 +996,5 @@
   const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value || 501, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
   addEventListener('pagehide', () => { if (duel) { duel.line.send('bye', {}); if (duel.saving) duel.flush(); } });
   formatText(); offerResume(); drawBoards(true);
-  if (document.fonts) document.fonts.load('600 30px Archivo').then(() => drawBoards(false)).catch(() => {});
+  if (document.fonts) document.fonts.load('600 30px "Sofia Sans Extra Condensed"').then(() => drawBoards(false)).catch(() => {});
 })();

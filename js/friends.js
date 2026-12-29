@@ -41,7 +41,7 @@
 
     function draw() {
       const n = me && store.user ? me.asked.length + me.invites.length + me.live.length : 0;
-      $('goOnline').dataset.n = n || ''; $('goOnline').querySelector('small').textContent = n && me.invites.length ? `${me.invites[0].name} daagt je uit` : n && me.asked.length ? `${me.asked[0].name} wil vrienden worden` : n ? `Je partij tegen ${me.live[0].name} loopt nog` : 'Tegen een vriend, met live beeld van elkaars bord';
+      $('goOnline').dataset.n = n || ''; $('goOnline').querySelector('small').textContent = n && me.invites.length ? `${me.invites[0].name} daagt je uit` : n && me.asked.length ? `${me.asked[0].name} wil vrienden worden` : n ? `Je partij tegen ${me.live[0].name} loopt nog` : 'Tegen een vriend, met live beeld';
       if (!open()) return;
       const on = !!store.user; $('frOut').hidden = on; $('frIn').hidden = !on || !!wait || !!duel; $('frWait').hidden = !on || !wait; $('frReady').hidden = !duel;
       if (!on) return;
