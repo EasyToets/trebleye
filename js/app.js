@@ -637,7 +637,7 @@
     if (game.kind && s.winner === null && speak && s.turn.points) { Sound.call([String(s.turn.points)], wait); return; }
     if (!speak || (game.kind && s.winner === null) || (game.mode && game.mode !== 'ladder')) return;
     const key = game.mode ? (s.turn.out ? 'leg' : s.turn.bust ? 'bust' : String(s.turn.sum)) : s.winner !== null ? game.score(s.winner).kind : s.turn.bust ? 'bust' : String(s.turn.sum);
-    if (Sound.call([key], wait) || !window.speechSynthesis) return;
+    if (Sound.call([key], wait) || !window.speechSynthesis || (navigator.audioSession && $('music').checked)) return; // de stem van de iPhone zelf zou de muziek stoppen
     const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', leg: 'Game shot, and the leg!', set: 'Game shot, and the set!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
 
@@ -933,6 +933,10 @@
   // ---------- geluid ----------
   document.addEventListener('click', () => { Sound.unlock(); if ($('speak').checked) Sound.load(); }, true);
   $('speak').onchange = e => { speak = e.target.checked; if (speak && Sound.load()) Sound.load().then(() => Sound.call(['180'])); };
+  $('musicRow').hidden = !navigator.audioSession;
+  try { $('music').checked = localStorage.getItem('trebleye-muziek') !== '0'; } catch (e) { /* geen opslag */ }
+  Sound.mix($('music').checked);
+  $('music').onchange = e => { Sound.mix(e.target.checked); try { localStorage.setItem('trebleye-muziek', e.target.checked ? '1' : '0'); } catch (x) { /* geen opslag */ } };
   $('thud').onchange = e => { thud = e.target.checked; if (thud) setTimeout(() => Sound.land({ n: 20, m: 3 }), 60); };
   // ---------- als app op het beginscherm ----------
   if ('serviceWorker' in navigator && self === top) {

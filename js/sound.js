@@ -1,13 +1,16 @@
 // Geluid: de tik van een landende dart (hier gemaakt, geen opname) en de caller (stemopnames in app/caller.*).
 (function (root) {
-  let ctx = null, out = null, pack = null, map = null, talking = [], loading = null, turn = 0;
+  let ctx = null, out = null, pack = null, map = null, talking = [], loading = null, turn = 0, music = true;
+  // 'ambient' speelt samen met muziek uit een andere app, maar zwijgt als de iPhone op stil staat. Bij 'playback' is het andersom.
+  function session() { if (navigator.audioSession) try { navigator.audioSession.type = music ? 'ambient' : 'playback'; } catch (e) { /* oudere iPhone */ } }
+  function mix(on) { music = on; if (ctx) session(); }
   // Moet uit een tik van de speler komen, anders houdt de iPhone het geluid tegen.
   function unlock() {
     try {
       if (!ctx) {
+        session();
         ctx = new (root.AudioContext || root.webkitAudioContext)();
         out = ctx.createDynamicsCompressor(); out.connect(ctx.destination);
-        if (navigator.audioSession) navigator.audioSession.type = 'playback'; // ook hoorbaar als de iPhone op stil staat
       }
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
     } catch (e) { ctx = null; }
@@ -51,5 +54,5 @@
     }).catch(() => {});
     return true;
   }
-  root.Sound = { unlock, load, land, call };
+  root.Sound = { mix, unlock, load, land, call };
 })(this);
