@@ -29,6 +29,7 @@
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-6"/></symbol>
   <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.500"/><path d="M2.500 19.500c.5-3.600 3-5.500 6.500-5.500s6 1.900 6.500 5.500M15.500 5.300a3.500 3.500 0 0 1 0 6.400M17.800 14.500c2 .7 3.300 2.400 3.700 5"/></symbol>
+  <symbol id="i-dart" viewBox="0 0 48 16"><path d="M2 8h9M11 6h15v4H11zM26 8h8M34 8l3-6h9l-3 6 3 6h-9z"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
   <symbol id="i-go" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
@@ -40,9 +41,22 @@
     <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><h1>Trebleye</h1></div>
     <p>Jij gooit. Het oog telt.</p>
   </div>
-  <form id="form">
+  <div class="home">
     <button type="button" id="resume" hidden>Vorige partij hervatten</button>
-    <div class="mine"><button type="button" id="me"><svg class="ic" aria-hidden="true"><use href="#i-stats"/></svg><span><b></b><small></small></span></button><button type="button" id="login" hidden>Inloggen</button></div>
+    <div class="mine"><button type="button" id="me"><span class="top"><b></b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></span><span id="meFacts"></span></button><button type="button" id="login" hidden>Inloggen</button></div>
+    <button type="button" id="goPlay" class="tile"><b>Speel nu</b><small>Alleen of samen aan één bord</small></button>
+    <button type="button" id="goOnline" class="tile" hidden><b>Speel online</b><small></small></button>
+    <div class="list links">
+      <button type="button" id="full" hidden><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg><span>Volledig scherm</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+      <button type="button" id="install" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Zet als app op je telefoon</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+      <button type="button" id="useDemo"><svg class="ic" aria-hidden="true"><use href="#i-demo"/></svg><span>Demo bekijken</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<main id="create" class="view" hidden>
+  <header><button type="button" id="createBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="createTitle">Nieuwe partij</h2><span class="icon"></span></header>
+  <form id="form">
     <fieldset class="seg">
       <legend>Startscore</legend>
       <label><input type="radio" name="start" value="301"><span>301</span></label>
@@ -58,39 +72,36 @@
       <div class="step"><span id="legsLabel">Legs</span><div role="group" aria-labelledby="legsLabel"><button type="button" id="legsLess" aria-label="Minder legs">−</button><b id="legsNum" aria-live="polite">1</b><button type="button" id="legsMore" aria-label="Meer legs">+</button></div><input type="hidden" name="legs" value="1"></div>
       <p id="formatText"></p>
     </div>
-    <button type="button" id="useCamera" class="primary big"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button>
-    <button type="button" id="goOnline" hidden><svg class="ic" aria-hidden="true"><use href="#i-friends"/></svg><span><b>Speel online</b><small></small></span></button>
-    <p id="setupMsg" class="msg" role="status"></p>
     <div class="list">
       <label class="switch"><span>Automatisch kalibreren<small>Zoekt het bord en begint vanzelf</small></span><input type="checkbox" id="auto" name="auto" checked></label>
       <label class="switch"><span>Uitgooien op een dubbel</span><input type="checkbox" id="double" name="double" checked></label>
       <label class="switch"><span>Mastercaller<small>Roept je score, in het Engels</small></span><input type="checkbox" id="speak" name="speak" checked></label>
       <label class="switch"><span>Geluid bij elke dart</span><input type="checkbox" id="thud" name="thud" checked></label>
     </div>
-    <div class="list links">
-      <button type="button" id="full" hidden><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg><span>Volledig scherm</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
-      <button type="button" id="install" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Zet als app op je telefoon</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
+    <div class="list links more">
       <button type="button" id="useVideo"><svg class="ic" aria-hidden="true"><use href="#i-video"/></svg><span>Video kiezen</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
-      <button type="button" id="useNone"><svg class="ic" aria-hidden="true"><use href="#i-hand"/></svg><span>Met de hand tellen</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
-      <button type="button" id="useDemo"><svg class="ic" aria-hidden="true"><use href="#i-demo"/></svg><span>Demo bekijken</span><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></button>
     </div>
+    <p id="setupMsg" class="msg" role="status"></p>
     <input type="file" id="file" accept="video/*" hidden>
   </form>
+  <div class="bar"><button type="button" id="useNone">Met de hand</button><button type="button" id="useCamera" class="primary"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button><button type="button" id="createDone" class="primary">Klaar</button></div>
 </main>
 
 <main id="stats" class="view" hidden>
   <header><button id="statsBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Jouw statistieken</h2><span class="icon"></span></header>
-  <div id="statsKinds" class="tabs" role="group" aria-label="Startscore"></div>
+  <div id="statsTabs" class="under" role="group" aria-label="Onderdeel"><button aria-pressed="true">Overzicht</button><button aria-pressed="false">Potjes</button></div>
+  <div id="statsKinds" class="chips" role="group" aria-label="Startscore"></div>
   <p id="statsNote" class="msg" role="status"></p>
   <div id="statsEmpty"><h2>Nog geen potjes</h2><p></p><button id="statsPlay" class="primary big">Gooi een potje</button></div>
   <div id="statsAll">
     <section class="hero"><b id="avgBig"></b><p>gemiddeld per beurt</p><p id="avgForm"></p></section>
     <section id="trend"></section>
     <dl id="facts"></dl>
-    <div id="tons"></div>
-    <section class="where"><h2>Waar je darts landen</h2><canvas id="statsHeat" width="640" height="640" role="img" aria-label="Kaart van al je darts"></canvas></section>
-    <section class="played"><h2>Potjes</h2><div id="games" class="list"></div><button id="gamesMore">Meer potjes</button></section>
+    <section class="where"><h2>Waar je darts landen</h2><canvas id="statsHeat" width="900" height="900" role="img" aria-label="Kaart van al je darts"></canvas><p class="legend"><span>Weinig</span><i></i><span>Vaak</span></p><p id="heatText"></p></section>
+    <section id="spread"></section>
+    <section id="doubles"></section>
   </div>
+  <section id="statsGames" class="played"><div id="games" class="list"></div><button id="gamesMore">Meer potjes</button></section>
 </main>
 
 <main id="friends" class="view" hidden>
@@ -141,6 +152,7 @@
     <p id="status" class="msg" role="status"></p>
     <button id="emptyNow" class="primary" hidden>Bord is leeg</button>
     <p id="light" class="msg warn"></p>
+    <table id="rounds"></table>
   </section>
   <section class="right">
     <div id="tabs" class="tabs"><button id="tabMap" aria-pressed="true">Bord</button><button id="tabCam" aria-pressed="false">Camera</button></div>
@@ -179,14 +191,14 @@
 <dialog id="won">
   <h2 id="wonTitle"></h2>
   <div id="wonScore"></div>
-  <canvas id="heat" width="640" height="640" role="img" aria-label="Waar jouw darts deze partij landden"></canvas>
+  <canvas id="heat" width="900" height="900" role="img" aria-label="Waar jouw darts deze partij landden"></canvas>
   <div id="wonStats"></div>
   <p id="wonPeer" class="msg warn"></p>
   <div class="stack"><button id="wonNext" class="primary big">Volgende leg</button><button id="wonNew" class="primary big">Nog een keer</button><div class="row"><button id="wonFix">Klopt niet</button><button id="wonStop">Partij stoppen</button><button id="wonSetup">Beginscherm</button></div></div>
 </dialog>
 <dialog id="gameBox">
   <h2 id="gameTitle"></h2>
-  <canvas id="gameHeat" width="640" height="640" role="img" aria-label="Waar jouw darts dit potje landden"></canvas>
+  <canvas id="gameHeat" width="900" height="900" role="img" aria-label="Waar jouw darts dit potje landden"></canvas>
   <div id="gameStats"></div>
   <div class="stack">
     <button id="gameClose" class="primary">Sluiten</button>

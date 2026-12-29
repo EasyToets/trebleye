@@ -1,6 +1,6 @@
 // Vrienden, uitdagingen en het klaarzetten van een online partij.
 (function (root) {
-  root.Friends = function ({ $, el, show, mine, format, begin, stop }) {
+  root.Friends = function ({ $, el, show, mine, change, format, begin, stop }) {
     const store = mine.store, call = (n, b) => Online.rpc(store, n, b), BAG = 'trebleye-code';
     let me = null, user = null, wait = null, duel = null, timer = 0, busy = false, sure = null;
     const open = () => !$('friends').hidden, note = (t, warn = true) => { $('frMsg').textContent = t; $('frMsg').classList.toggle('warn', warn); };
@@ -77,7 +77,7 @@
     $('frSend').onclick = () => share('Speel een potje darts tegen mij op Trebleye.', link('partij', wait.code));
     $('frShare').onclick = () => share('Voeg mij toe op Trebleye, dan kunnen we online darten.', link('vriend', me.code));
     $('frAdd').onsubmit = e => { e.preventDefault(); run(() => code($('frCode').value)); };
-    $('frChange').onclick = () => { show('setup'); $('setsLabel').scrollIntoView({ block: 'center' }); };
+    $('frChange').onclick = change;
     $('goOnline').hidden = !store.online; user = store.user && store.user.id;
     const q = new URLSearchParams(location.search), c = q.get('partij') || q.get('vriend');
     if (c && store.online) { bag.set(c.slice(0, 12)); history.replaceState(null, '', location.pathname); visit(); } else { if (user) load().then(draw).catch(() => {}); draw(); plan(); }

@@ -2,7 +2,7 @@
 (function (root) {
   root.Mine = function ({ $, el, show, drawHeat, named }) {
     const nr = (v, d = 1) => v.toFixed(d).replace('.', ','), day = at => new Date(at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }), full = at => new Date(at).toLocaleString('nl-NL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-    let only = 0, open = false, most = 20, wasUser = null, joining = true, hook = null;
+    let page = 0, only = 0, open = false, most = 20, wasUser = null, joining = true, hook = null;
     let storage; try { storage = root.localStorage; } catch (e) { storage = { getItem: () => null, setItem() { throw 0; }, removeItem() {} }; }
     const store = new Store({ ...(root.TREBLEYE || {}), storage, fetch: (...a) => fetch(...a), changed: () => refresh() });
     const svg = (tag, set, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in set) e.setAttribute(k, set[k]); if (text != null) e.textContent = text; return e; };
@@ -10,7 +10,9 @@
     function refresh() {
       const list = store.games(), u = store.user, t = Stats.all(list.map(o => o.game));
       $('me').querySelector('b').textContent = u ? u.name : 'Jouw statistieken';
-      $('me').querySelector('small').textContent = list.length ? `${nr(t.avg)} gemiddeld over ${list.length} ${list.length === 1 ? 'potje' : 'potjes'}` : 'Gooi een potje uit om te beginnen';
+      const pc = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
+      $('me').querySelector('small').textContent = list.length ? `${list.length} ${list.length === 1 ? 'potje' : 'potjes'}` : 'Nog geen potjes';
+      $('meFacts').replaceChildren(...[['Gemiddeld', list.length ? nr(t.avg) : '–'], ['Gewonnen', pc(t.wins, t.versus)], ['Dubbels', pc(t.hits, t.tries)]].map(([k, v]) => { const f = el('span'); f.append(el('small', '', k), el('strong', '', v)); return f; }));
       $('login').hidden = !store.online; $('login').textContent = u ? 'Account' : 'Inloggen';
       if (u && u.id !== wasUser) named(u.name);
       wasUser = u && u.id;
@@ -24,7 +26,8 @@
       const all = store.games(), list = all.filter(o => !only || o.game.start === only), t = Stats.all(list.map(o => o.game)), u = store.user;
       $('statsNote').textContent = store.state || (store.online && !u && all.length ? 'Deze potjes staan alleen op dit toestel. Log in om ze te bewaren.' : '');
       $('statsKinds').replaceChildren(...[0, 301, 501, 701].map(k => { const b = el('button', '', k || 'Alles'); b.setAttribute('aria-pressed', only === k); b.onclick = () => { only = k; most = 20; stats(); }; return b; }));
-      $('statsEmpty').hidden = !!list.length; $('statsAll').hidden = !list.length;
+      $('statsEmpty').hidden = !!list.length; $('statsAll').hidden = !list.length || page !== 0; $('statsGames').hidden = !list.length || page !== 1;
+      [...$('statsTabs').children].forEach((b, i) => { b.setAttribute('aria-pressed', page === i); b.onclick = () => { page = i; stats(); }; });
       $('statsEmpty').querySelector('p').textContent = all.length ? 'Nog geen uitgegooide potjes met deze startscore.' : 'Zodra een potje uit is, zie je hier je gemiddelde, je records en waar je darts landen.';
       if (!list.length) return;
       $('avgBig').textContent = nr(t.avg);
@@ -34,8 +37,7 @@
       chart(list.slice(0, 30).reverse(), t.each.slice(0, 30).reverse());
       const facts = [['Eerste negen darts', nr(t.first9)], ['Beste potje', nr(t.top)], ['Hoogste beurt', t.best], ['Hoogste finish', t.out || '–'], ['Dubbels raak', t.tries ? Math.round(t.hits / t.tries * 100) + '%' : '–'], ['Gewonnen van ander', t.versus ? `${t.wins} van ${t.versus}` : '–']];
       $('facts').replaceChildren(...facts.map(([k, v]) => { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); return f; }));
-      $('tons').replaceChildren(...[['180', t.c180], ['140+', t.c140], ['100+', t.c100]].map(([k, v]) => { const f = el('div'); f.append(el('b', '', v), el('span', '', k)); return f; }));
-      drawHeat('statsHeat', t.darts);
+      if (page === 0) { drawHeat('statsHeat', t.darts); where(t.darts); spread(t.turns); doubles(t.doubles); }
       $('games').replaceChildren(...list.slice(0, most).map((o, i) => {
         const g = o.game, e = t.each[i], b = el('button'), left = el('span'), against = g.players.filter((p, k) => k !== g.me).join(', ');
         left.append(el('b', '', against ? `${e.won ? 'Gewonnen' : 'Verloren'} van ${against}` : `${g.start} alleen`), el('small', '', `${day(o.at)}, ${against ? g.start + ', ' : ''}${e.thrown} darts`));
@@ -43,10 +45,38 @@
       }));
       $('gamesMore').hidden = list.length <= most;
     }
+    // Welke vakken raak je het vaakst?
+    function where(darts) {
+      const n = {}; let miss = 0; for (const d of darts) if (d.m) { const k = d.n === 25 ? 'bull' : 'de ' + d.n; n[k] = (n[k] || 0) + 1; } else miss++;
+      const top = Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} (${Math.round(v / darts.length * 100)}%)`), T = darts.filter(d => d.m === 3).length;
+      $('heatText').textContent = `Het vaakst raak je ${top.join(', ').replace(/, ([^,]*)$/, ' en $1')}. ${Math.round(T / darts.length * 100)}% is een triple, ${Math.round(miss / darts.length * 100)}% mist het bord.`;
+    }
+    function spread(turns) {
+      const all = turns.reduce((a, b) => a + b, 0), most = Math.max(1, ...turns), box = el('div', 'spread');
+      ['0-59', '60-99', '100-139', '140-179', '180'].forEach((k, i) => { const r = el('div'), b = el('i'); b.style.width = turns[i] / most * 100 + '%'; const t = el('span'); t.append(b); r.append(el('span', '', k), t, el('b', '', turns[i]), el('small', '', all ? (turns[i] && turns[i] / all < .01 ? '<1' : Math.round(turns[i] / all * 100)) + '%' : '')); box.append(r); });
+      $('spread').replaceChildren(el('h2', '', 'Score per beurt'), box);
+    }
+    // Per dubbel een punt: hoe langer, hoe vaker raak. Tik op een vak voor de cijfers.
+    function doubles(d) {
+      const keys = Object.keys(d).map(Number); $('doubles').hidden = !keys.length; if (!keys.length) return;
+      const S = 340, c = S / 2, R = 128, name = n => n === 25 ? 'Bull' : 'D' + n, rate = n => d[n][1] / d[n][0], s = svg('svg', { viewBox: `0 0 ${S} ${S}`, role: 'img', 'aria-label': 'Hoe vaak je elk dubbel raakt' }), tip = el('p', 'tip'), parts = {};
+      const top = Math.max(.25, ...keys.filter(n => n !== 25).map(rate)), arc = (i, r0, r1) => { const a = (i * 18 - 99) * Math.PI / 180, b = a + Math.PI / 10, p = (r, q) => (c + r * Math.cos(q)).toFixed(1) + ' ' + (c + r * Math.sin(q)).toFixed(1); return `M${p(r0, a)}L${p(r1, a)}A${r1} ${r1} 0 0 1 ${p(r1, b)}L${p(r0, b)}A${r0} ${r0} 0 0 0 ${p(r0, a)}Z`; };
+      const tell = n => { for (const k in parts) parts[k].classList.toggle('on', +k === n); tip.replaceChildren(el('b', '', name(n)), d[n] ? ` ${d[n][1]} van ${d[n][0]} raak (${Math.round(rate(n) * 100)}%)` : ' nog niet op gegooid'); };
+      for (const f of [.5, 1]) s.append(svg('circle', { cx: c, cy: c, r: 26 + (R - 26) * f, class: 'grid' }));
+      Board.ORDER.forEach((n, i) => {
+        const a = i * Math.PI / 10; s.append(svg('text', { x: c + 148 * Math.sin(a), y: c - 148 * Math.cos(a) + 5, 'text-anchor': 'middle' }, n));
+        if (d[n]) s.append(parts[n] = svg('path', { d: arc(i, 26, 26 + Math.max(3, (R - 26) * rate(n) / top)), class: 'leaf' + (d[n][1] ? '' : ' none') + (d[n][0] < 3 ? ' few' : '') }));
+        const hit = svg('path', { d: arc(i, 24, 168), class: 'hit' }); hit.onclick = hit.onpointerenter = () => tell(n); s.append(hit);
+      });
+      const bull = parts[25] = svg('circle', { cx: c, cy: c, r: 19, class: 'leaf ' + (d[25] && d[25][1] ? '' : 'none') }); bull.onclick = bull.onpointerenter = () => tell(25); s.append(bull);
+      // Beste dubbel: genoeg geprobeerd om iets te zeggen, anders het vaakst gegooide.
+      const fair = keys.filter(n => d[n][0] >= 5), best = (fair.length ? fair.sort((a, b) => rate(b) - rate(a)) : keys.sort((a, b) => d[b][0] - d[a][0]))[0]; tell(best);
+      $('doubles').replaceChildren(el('h2', '', 'Je dubbels'), tip, s, el('p', 'small', `Buitenste ring is ${Math.round(top * 100)}% raak. Vaal betekent: nog geen drie keer op gegooid.`));
+    }
     // Lijn van je gemiddelde per potje, met een aanwijzer die je kunt slepen.
     function chart(list, each) {
       const box = $('trend'); box.hidden = list.length < 2; if (box.hidden) return;
-      const w = box.clientWidth || 340, h = 170, L = 34, R = 14, T = 16, B = 24, top = Math.max(...each.map(e => e.avg)), low = Math.min(...each.map(e => e.avg));
+      const w = (box.clientWidth || 372) - 32, h = 170, L = 34, R = 14, T = 16, B = 24, top = Math.max(...each.map(e => e.avg)), low = Math.min(...each.map(e => e.avg));
       const step = top - low > 40 ? 20 : 10, a = Math.max(0, Math.floor((low - 2) / step) * step), z = Math.max(a + step * 2, Math.ceil((top + 2) / step) * step);
       const X = i => L + (w - L - R) * i / (list.length - 1), Y = v => T + (h - T - B) * (1 - (v - a) / (z - a)), s = svg('svg', { width: w, height: h, role: 'img', 'aria-label': `Gemiddelde per potje, van ${nr(each[0].avg)} naar ${nr(each[each.length - 1].avg)}` });
       for (let v = a; v <= z; v += step) s.append(svg('line', { x1: L, x2: w - R, y1: Y(v), y2: Y(v), class: 'grid' }), svg('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end' }, v));
@@ -91,9 +121,9 @@
     $('accYes').onclick = async () => { try { await store.deleteAccount(); $('account').close(); } catch (x) { note(x.message); } };
     $('accClose').onclick = () => $('account').close();
     $('login').onclick = () => openAccount(!store.games().some(o => o.owner));
-    $('me').onclick = () => { open = true; most = 20; show('stats'); stats(); store.sync(); };
+    $('me').onclick = () => { open = true; page = 0; most = 20; show('stats'); stats(); store.sync(); };
     $('statsBack').onclick = () => { open = false; show('setup'); };
-    $('statsPlay').onclick = () => { open = false; show('setup'); };
+    $('statsPlay').onclick = () => { open = false; $('goPlay').click(); };
     $('gamesMore').onclick = () => { most += 50; stats(); };
     $('gameClose').onclick = () => $('gameBox').close();
     $('gameDrop').onclick = () => { $('gameDrop').hidden = true; $('gameSure').hidden = false; };

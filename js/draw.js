@@ -13,6 +13,11 @@
       for (const [a, b] of [[R.trebleIn, R.trebleOut], [R.doubleIn, R.doubleOut]]) wedge(i, a, b, i % 2 ? GREEN : RED);
     }
     disc(R.outerBull, GREEN); disc(R.bull, RED);
+    lines(g, size, reach);
+  }
+  // Draad en cijfers, ook los te gebruiken over een kaart heen.
+  function lines(g, size, reach) {
+    const { R, ORDER } = Board, k = size / 2 / reach, c = size / 2, TAU = Math.PI * 2;
     // draad, met licht van linksboven
     const wire = g.createLinearGradient(0, 0, size, size); wire.addColorStop(0, '#f2eee6'); wire.addColorStop(1, '#8d857b');
     g.strokeStyle = wire; g.lineWidth = Math.max(1, 1.3 * k);
@@ -51,5 +56,5 @@
     poly('#e0323a', [.7, 0], [.78, -16], [1, -16], [1.03, 0]); poly('#8f151d', [.7, 0], [.78, 16], [1, 16], [1.03, 0]);
     poly('#f2f2ef', [.7, -.8], [1.03, -.8], [1.03, .8], [.7, .8]);
   }
-  root.Draw = { board, dart, segment, spot };
+  root.Draw = { board, lines, dart, segment, spot };
 })(this);

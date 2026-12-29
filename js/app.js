@@ -9,7 +9,7 @@
   const work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  function show(id) { for (const v of ['setup', 'calibrate', 'play', 'stats', 'friends']) $(v).hidden = v !== id; scrollTo(0, 0); }
+  function show(id) { for (const v of ['setup', 'calibrate', 'play', 'stats', 'friends', 'create']) $(v).hidden = v !== id; scrollTo(0, 0); }
   function say(text, warn) { $('status').textContent = text; $('status').classList.toggle('warn', !!warn); }
   function setupMsg(text) { $('setupMsg').textContent = text; $('setupMsg').classList.add('warn'); $('frMsg').textContent = text; $('frMsg').classList.add('warn'); }
 
@@ -334,7 +334,7 @@
     paused = game && myTurn() && game.turn.darts.length > 0;
     samples = []; shift = { x: 0, y: 0 };
     if (source.lock) source.lock(true);
-    if (!game) game = newGame();
+    if (!game) game = newGame(); how = '';
     if (duel) { duel.on = true; duel.setCam(true); }
     show('play'); render();
     say(paused ? 'Klaar. Haal de darts uit het bord en tik op Bord is leeg.' : myTurn() ? 'Gooi maar. Ik kijk mee.' : `${duel.other} gooit. Jij bent zo.`, paused);
@@ -611,7 +611,7 @@
     const nr = v => v.toFixed(1).replace('.', ',');
     $('scores').replaceChildren(...s.players.map((p, i) => {
       const on = i === s.turn.p, d = el('div', 'player' + (on ? ' on' : '') + (s.players.length > 1 ? ' two' : '')), facts = el('dl');
-      for (const [k, v] of [['Gemiddeld', nr(p.avg)], ['Laatste', p.last == null ? '–' : p.last], ['Beste', p.best]]) { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); facts.append(f); }
+      for (const [k, v] of [[m.done.length ? 'Leg | partij' : 'Gemiddeld', nr(p.avg) + (m.done.length ? ' | ' + nr(game.total(i)) : '')], ['Laatste', p.last == null ? '–' : p.last], ['Darts', p.thrown]]) { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); facts.append(f); }
       // Laatste beurten als staafjes: vol is 180.
       const bars = el('div', 'bars'), list = p.sums.slice(-10); bars.setAttribute('aria-hidden', 'true');
       for (let k = 0; k < 10; k++) { const v = list[k], bar = el('i', v >= 100 ? 'ton' : ''); bar.style.height = v == null ? '2px' : Math.max(3, v / 180 * 26) + 'px'; bars.append(bar); }
@@ -627,10 +627,15 @@
     if (way) out.append('Uitgooien', ...way.path.map(t => el('i', '', Board.label(t))));
     else out.textContent = s.winner !== null ? `${s.players[s.winner].name} wint!` : me.left > 170 ? 'Nog niet uit te gooien' : 'Deze beurt niet uit te gooien';
     $('scores').append(out);
+    // Overzicht van de beurten, op brede schermen.
+    const most = Math.max(...s.players.map(p => p.sums.length)), head = el('tr'), tr = (k, cells) => { const q = el('tr'); q.append(el('th', '', k), ...cells); return q; };
+    head.append(el('th', '', 'Beurt'), ...s.players.flatMap(p => [el('th', '', s.players.length > 1 ? p.name : 'Score'), el('th', '', 'Over')]));
+    $('rounds').hidden = !most; const run = s.players.map(p => { let l = game.start; return p.sums.map(v => [v, l -= v]); });
+    $('rounds').replaceChildren(head, ...Array.from({ length: Math.min(5, most) }, (_, k) => most - k).map(k => tr(k, run.flatMap(q => { const v = q[k - 1]; return [el('td', v && v[0] >= 100 ? 'ton' : '', v ? v[0] : ''), el('td', '', v ? v[1] : '')]; }))));
     wasTurn = game.turns.length; wasLeft.length = s.players.length;
     aim = way ? way.path[0] : null;
     const slots = [0, 1, 2].map(i => {
-      const d = game.turn.darts[i], b = el('button', d ? (d.doubt ? 'doubt' : d.n === 25 || d.m === 3 ? 'red' : d.m === 2 ? 'green' : '') + (i === game.turn.darts.length - 1 && game.turn.darts.length > shown ? ' fresh' : '') : 'add', d ? Board.label(d) : '+');
+      const d = game.turn.darts[i], b = el('button', d ? (d.doubt ? 'doubt' : d.n === 25 || d.m === 3 ? 'red' : d.m === 2 ? 'green' : '') + (i === game.turn.darts.length - 1 && game.turn.darts.length > shown ? ' fresh' : '') : 'add', d ? Board.label(d) : ''); if (!d) b.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-dart"/></svg>';
       b.setAttribute('aria-label', d ? `Dart ${i + 1}: ${Board.label(d)}, wijzigen` : `Dart ${i + 1} invoeren`);
       b.disabled = !myTurn() || (!d && s.turn.over);
       b.onclick = () => pick(d ? i : -1);
@@ -651,7 +656,6 @@
     if (landed) { const e = $('eye'); e.classList.remove('blink'); void e.getBoundingClientRect(); e.classList.add('blink'); }
   }
   let aim = null;
-  const plain = document.createElement('canvas'); plain.width = plain.height = 900;
   const dim = document.createElement('canvas'); dim.width = dim.height = 900;
   const poster = document.createElement('canvas'); poster.width = poster.height = 1100;
   // Dart op zijn plek; f = 1 is nog onderweg, 0 is geland.
@@ -661,20 +665,21 @@
     const g = $('hero').getContext('2d'); g.clearRect(0, 0, 1100, 1100); g.drawImage(poster, 0, 0);
     [[-9, -101, -62, 92], [2, -104, 4, 112], [11, -100, 70, 84]].forEach((d, i) => { const p = t * 4.2 - i * 1.3 - .3; if (p > 0) fly(g, 1100, ...d, slow(p)); });
   }
-  function drawBoards(first) {
-    Draw.board(plain.getContext('2d'), 900, 226); Draw.board(poster.getContext('2d'), 1100, 226);
-    const g = dim.getContext('2d'); g.clearRect(0, 0, 900, 900); g.drawImage(plain, 0, 0);
-    // Zaallicht: het bord ligt in het halfdonker, geraakte vakken lichten op.
-    const light = g.createRadialGradient(450, 380, 80, 450, 450, 460); light.addColorStop(0, 'rgb(12 13 15 / .30)'); light.addColorStop(1, 'rgb(12 13 15 / .66)');
-    g.globalCompositeOperation = 'source-atop'; g.fillStyle = light; g.fillRect(0, 0, 900, 900); g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#f5f5f3'; g.font = '700 50px Archivo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    Board.ORDER.forEach((n, i) => { const a = i * Math.PI / 10; g.fillText(n, 450 + 388 * Math.sin(a), 452 - 388 * Math.cos(a)); });
-    if (first) animate(1300, drawHero); else drawHero(1);
-    if (game) drawMap();
+  const clear = document.createElement('canvas'); clear.width = clear.height = 900;
+  function paintBoards() {
+    Draw.board(poster.getContext('2d'), 1100, 226);
+    // Het bord ligt iets in de schaduw, zodat geraakte vakken en de warmtekaart eruit springen.
+    for (const [c, mid, edge] of [[dim, .06, .34], [clear, .3, .3]]) {
+      const g = c.getContext('2d'); Draw.board(g, 900, 226);
+      const light = g.createRadialGradient(450, 380, 80, 450, 450, 460); light.addColorStop(0, `rgba(12,13,15,${mid})`); light.addColorStop(1, `rgba(12,13,15,${edge})`);
+      g.globalCompositeOperation = 'source-atop'; g.fillStyle = light; g.fillRect(0, 0, 900, 900); g.globalCompositeOperation = 'source-over'; Draw.lines(g, 900, 226);
+    }
   }
+  function drawBoards(first) { paintBoards(); if (first) animate(1300, drawHero); else redraw(); }
+  function redraw() { drawHero(1); if (game) drawMap(); for (const id in heats) if ($(id).offsetParent) drawHeat(id, heats[id]); }
   const LIT = d => d.n === 25 || d.m === 3 ? '#ff4148' : d.m === 2 ? '#22c07c' : '#fff3d0';
   function drawMap(t = 1) {
-    const g = $('map').getContext('2d'), k = 450 / 226, darts = game.turn.darts, land = Math.min(1, t / .45);
+    const g = $('map').getContext('2d'), k = 450 / 226, darts = game.turn.darts, land = Math.min(1, t / .45); ensure();
     g.clearRect(0, 0, 900, 900); g.drawImage(dim, 0, 0);
     const at = darts.map(d => { const own = d.x != null && Board.label(Board.scoreAt(d.x, d.y)) === Board.label(d); return own ? [d.x, d.y] : Draw.spot(d.n, d.m) || (d.x != null ? [d.x, d.y] : null); });
     const glow = (d, spot, alpha) => { g.save(); g.globalAlpha = alpha; g.shadowColor = LIT(d); g.shadowBlur = 34; Draw.segment(g, 900, 226, d.n, d.m, LIT(d), spot && Math.hypot(...spot)); g.restore(); };
@@ -693,22 +698,29 @@
       fly(g, 900, p[0], p[1], dx, dy, last ? slow(land) : 0);
     });
   }
-  // Kaart van alle darts van een speler.
+  // iPhones gooien verborgen tekeningen soms weg als de app op de achtergrond staat. Dan tekenen we ze opnieuw.
+  let checked = 0;
+  function ensure(force) {
+    if (!force && performance.now() - checked < 1500) return; checked = performance.now();
+    if ([dim, clear, poster].some(c => c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 0)) paintBoards();
+  }
+  // Warmtekaart van alle darts van een speler. Het bord blijft zichtbaar: de draad en cijfers liggen er weer overheen.
+  const heats = {}, RAMP = [[0, 120, 16, 24], [.35, 214, 40, 44], [.65, 255, 138, 40], [1, 255, 240, 170]];
   function drawHeat(id, darts) {
-    const g = $(id).getContext('2d'), k = 320 / 226; g.clearRect(0, 0, 640, 640); g.drawImage(dim, 0, 0, 640, 640);
-    const at = darts.map(d => d.x != null ? [d.x, d.y] : Draw.spot(d.n, d.m)).filter(Boolean);
-    if (at.length > 120) { // veel darts: hoe vaker, hoe feller
-      const n = 160, c = document.createElement('canvas'), q = c.getContext('2d'), img = q.createImageData(n, n), sum = new Float32Array(n * n); c.width = c.height = n; let top = 0;
-      for (const p of at) { const x = 80 + p[0] * k / 4, y = 80 + p[1] * k / 4; for (let v = Math.max(0, y - 9 | 0); v < Math.min(n, y + 9); v++) for (let u = Math.max(0, x - 9 | 0); u < Math.min(n, x + 9); u++) top = Math.max(top, sum[v * n + u] += Math.exp(-((u - x) ** 2 + (v - y) ** 2) / 16)); }
-      sum.forEach((v, i) => { const f = Math.sqrt(v / top), hot = Math.max(0, f - .7) / .3; img.data.set([232 + 23 * hot, 40 + 190 * hot, 48 + 150 * hot, 235 * Math.min(1, f * 1.25)], i * 4); });
-      q.putImageData(img, 0, 0); g.drawImage(c, 0, 0, 640, 640); return;
-    }
-    g.globalCompositeOperation = 'lighter';
-    for (const q of at) {
-      const x = 320 + q[0] * k, y = 320 + q[1] * k, c = g.createRadialGradient(x, y, 0, x, y, 34); c.addColorStop(0, 'rgb(255 90 70 / ' + Math.min(.75, 24 / at.length) + ')'); c.addColorStop(1, 'rgb(224 40 50 / 0)');
-      g.fillStyle = c; g.fillRect(x - 34, y - 34, 68, 68); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
-    }
-    g.globalCompositeOperation = 'source-over';
+    heats[id] = darts; ensure();
+    const g = $(id).getContext('2d'), S = 900, mm = 226, n = 180, k = n / 2 / mm; g.clearRect(0, 0, S, S); g.drawImage(clear, 0, 0);
+    const at = darts.map(d => d.x != null ? [d.x, d.y] : Draw.spot(d.n, d.m)).filter(p => p && Math.hypot(...p) < 222); if (!at.length) return;
+    const w = at.length > 120 ? 6.5 : at.length > 30 ? 8 : 10, s = w * k, reach = Math.ceil(s * 3), sum = new Float32Array(n * n); let top = 0;
+    for (const p of at) { const x = n / 2 + p[0] * k, y = n / 2 + p[1] * k; for (let v = Math.max(0, Math.floor(y - reach)); v < Math.min(n, y + reach); v++) for (let u = Math.max(0, Math.floor(x - reach)); u < Math.min(n, x + reach); u++) top = Math.max(top, sum[v * n + u] += Math.exp(-((u + .5 - x) ** 2 + (v + .5 - y) ** 2) / (2 * s * s))); }
+    top = Math.max(top, 2.5); // een enkele dart is nog geen hete plek
+    const c = document.createElement('canvas'), q = c.getContext('2d'); c.width = c.height = n; const img = q.createImageData(n, n);
+    sum.forEach((v, i) => {
+      const f = Math.sqrt(v / top); if (f < .16) return; let r = 1; while (r < 3 && f > RAMP[r][0]) r++;
+      const a = RAMP[r - 1], b = RAMP[r], t = Math.min(1, Math.max(0, (f - a[0]) / (b[0] - a[0])));
+      img.data.set([a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, 225 * Math.min(1, (f - .16) * 2.2)], i * 4);
+    });
+    q.putImageData(img, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, S, S); Draw.lines(g, S, mm);
+    if (at.length <= 120) for (const p of at) { g.beginPath(); g.arc(S / 2 + p[0] * S / 2 / mm, S / 2 + p[1] * S / 2 / mm, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#131417'; g.stroke(); }
   }
 
   // ---------- met de hand invoeren of verbeteren ----------
@@ -753,6 +765,7 @@
     $('reportImg').src = c.toDataURL('image/jpeg', 0.92); $('reportBox').showModal();
   }
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { ensure(true); redraw(); }
     if (!document.hidden && duel) duel.wake();
     if (document.hidden || !source || source.kind !== 'camera') return;
     video.play().catch(() => {});
@@ -771,14 +784,19 @@
   $('report').onclick = inMenu(report);
   $('reportClose').onclick = () => $('reportBox').close();
   $('form').onsubmit = e => e.preventDefault();
+  // Partij instellen. how: '' = nieuw, 'loaded' = vorige partij verder, 'online' = alleen de instellingen.
+  let how = '';
+  function openCreate(as = how) { how = as; $('create').dataset.how = as; $('createTitle').textContent = as === 'loaded' ? 'Vorige partij' : as === 'online' ? 'Instellingen' : 'Nieuwe partij'; if (as !== 'loaded') $('setupMsg').textContent = ''; formatText(); show('create'); }
+  const closeCreate = () => { if (how === 'online') { keepForm(); show('friends'); friends.peer(); return; } if (how === 'loaded') { game = null; offerResume(); } show('setup'); };
+  $('goPlay').onclick = () => openCreate(''); $('createBack').onclick = $('createDone').onclick = closeCreate;
   $('useCamera').onclick = useCamera;
   $('useVideo').onclick = () => $('file').click();
   $('file').onchange = e => { if (e.target.files[0]) useFile(e.target.files[0]); e.target.value = ''; };
   $('useDemo').onclick = useDemo;
-  const byHand = () => { stopSource(); game = game || newGame(); if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op + om een dart in te voeren.' : `${duel.other} gooit. Jij bent zo.`); };
+  const byHand = () => { stopSource(); game = game || newGame(); how = ''; if (duel) { duel.on = true; duel.setCam(false); } show('play'); render(); say(myTurn() ? 'Tik op + om een dart in te voeren.' : `${duel.other} gooit. Jij bent zo.`); };
   $('useNone').onclick = $('frHand').onclick = byHand; $('frCamera').onclick = useCamera;
   $('calOk').onclick = start;
-  $('calBack').onclick = () => { if (duel && !duel.on) { stopSource(); return show('friends'); } if (game) return start(); stopSource(); show('setup'); };
+  $('calBack').onclick = () => { if (duel && !duel.on) { stopSource(); return show('friends'); } if (game && how !== 'loaded') return start(); stopSource(); openCreate(); };
   $('pickMiss').onclick = () => commit({ n: 0, m: 0 });
   $('pickCancel').onclick = () => $('picker').close();
   $('undo').onclick = () => { if (!canUndo()) return; game.undo(); say(''); render(); };
@@ -845,9 +863,9 @@
   formatText();
   $('calAuto').checked = $('auto').checked;
   function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && (s.turns.some(t => t.darts.length) || s.match && s.match.done.length)); return s; }
-  $('resume').onclick = () => { game = Object.assign(new Game(), offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; $('resume').hidden = true; setupMsg('Partij geladen. Kies nu je beeld.'); };
+  $('resume').onclick = () => { game = Object.assign(new Game(), offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; openCreate('loaded'); $('setupMsg').textContent = `${game.players.join(' tegen ')}, ${game.start}. Je gaat verder waar je was.`; $('setupMsg').classList.remove('warn'); };
   const mine = Mine({ $, el, show, drawHeat, named: name => { if (/^(Speler 1)?$/.test($('p1').value.trim())) $('p1').value = name; } });
-  const friends = Friends({ $, el, show, mine, begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
+  const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
   addEventListener('pagehide', () => { if (duel) { duel.line.send('bye', {}); if (duel.saving) duel.flush(); } });
   offerResume(); drawBoards(true);
   if (document.fonts) document.fonts.load('600 30px Archivo').then(() => drawBoards(false)).catch(() => {});
