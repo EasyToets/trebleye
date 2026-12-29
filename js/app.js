@@ -1,0 +1,715 @@
+(function () {
+  const $ = id => document.getElementById(id);
+  const video = $('video');
+  let source = null, game = null, detector = null, region = null, points = null, timer = 0, speak = false, wake = null, demoTimer = 0, thud = true;
+  let samples = [], shift = { x: 0, y: 0 }, tracker = null, view = null, pace = 0, paused = false, manual = false;
+  const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true });
+  const still = document.createElement('canvas');
+  const work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function show(id) { for (const v of ['setup', 'calibrate', 'play', 'stats']) $(v).hidden = v !== id; scrollTo(0, 0); }
+  function say(text, warn) { $('status').textContent = text; $('status').classList.toggle('warn', !!warn); }
+  function setupMsg(text) { $('setupMsg').textContent = text; $('setupMsg').classList.add('warn'); }
+
+  // ---------- beeldbronnen ----------
+  function stopSource() {
+    clearTimeout(timer); clearTimeout(demoTimer);
+    if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+    if (video.src) URL.revokeObjectURL(video.src);
+    video.srcObject = null; video.removeAttribute('src');
+    if (wake) { wake.release().catch(() => {}); wake = null; }
+    source = null; detector = null;
+  }
+  let lens = '';
+  async function useCamera() {
+    if (!navigator.mediaDevices) return setupMsg('Live camera werkt alleen via een beveiligde link (https). Kies voor nu een video die je met je telefoon hebt gemaakt.');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, ...(lens ? { deviceId: { exact: lens } } : {}) } });
+      stopSource();
+      video.srcObject = stream;
+      await video.play();
+      source = { kind: 'camera', el: video, w: video.videoWidth, h: video.videoHeight, zoom: 1 };
+      await cameraControls(stream.getVideoTracks()[0]);
+      calibrate();
+    } catch (e) {
+      setupMsg(e.name === 'NotAllowedError' ? 'De camera mag nog niet. Heb je net op toestaan getikt, probeer het dan nog een keer. Open de link in Safari, niet in de Claude-app: daar werkt de camera niet. Een video kiezen kan ook.' : 'Geen camera gevonden. Sluit er een aan of kies een video.');
+    }
+  }
+  // Lens, zoom en lamp: alleen tonen wat deze telefoon echt kan.
+  async function cameraControls(track) {
+    const can = track.getCapabilities ? track.getCapabilities() : {}, set = track.getSettings ? track.getSettings() : {};
+    const apply = c => track.applyConstraints({ advanced: [c] }).catch(() => {});
+    const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput' && !/front|voor|user/i.test(d.label));
+    $('lens').replaceChildren(...cams.map((d, i) => { const o = el('option', '', d.label || 'Camera ' + (i + 1)); o.value = d.deviceId; return o; }));
+    $('lens').value = set.deviceId || ''; $('lensRow').hidden = cams.length < 2;
+    $('lens').onchange = () => { lens = $('lens').value; useCamera(); };
+    $('zoomRow').hidden = !can.zoom;
+    if (can.zoom) {
+      const src = source, base = set.zoom || can.zoom.min, most = Math.min(can.zoom.max, base * 4);
+      Object.assign($('zoom'), { min: can.zoom.min, max: most, step: can.zoom.step || 0.1 }); $('zoom').value = base;
+      // zoom: 1 = zoals de camera begon. Het raster schuift alvast mee, daarna stelt follow() het bij.
+      src.setZoom = async z => {
+        z = Math.max(can.zoom.min / base, Math.min(most / base, z));
+        const was = src.zoom; wait = performance.now() + 3000; steady = null;
+        await apply({ zoom: z * base });
+        const now = track.getSettings ? track.getSettings().zoom : 0; src.zoom = now ? now / base : z; $('zoom').value = src.zoom * base;
+        if (locked && !known) points = points.map(p => [src.w / 2 + (p[0] - src.w / 2) * src.zoom / was, src.h / 2 + (p[1] - src.h / 2) * src.zoom / was]);
+        misses = 0; wait = performance.now() + 450;
+      };
+      $('zoom').oninput = () => { src.ownZoom = true; src.setZoom(+$('zoom').value / base); };
+    }
+    $('torch').hidden = !can.torch; let on = false;
+    $('torch').setAttribute('aria-pressed', false);
+    $('torch').onclick = async () => { on = !on; await apply({ torch: on }); $('torch').setAttribute('aria-pressed', on); };
+    // Tijdens het spel mag de camera niet steeds zelf bijregelen.
+    source.lock = async hold => { for (const k of ['exposureMode', 'whiteBalanceMode', 'focusMode']) { const m = hold ? 'manual' : 'continuous'; if ((can[k] || []).includes(m)) await apply({ [k]: m }); } };
+  }
+  async function useFile(file) {
+    stopSource();
+    video.src = URL.createObjectURL(file);
+    try {
+      await video.play(); video.pause();
+      await new Promise(r => { video.onseeked = r; video.currentTime = 0; });
+    } catch (e) { return setupMsg('Deze video kan de browser niet afspelen. Zet je iPhone op "Meest compatibel" (Instellingen, Camera, Structuren) en film opnieuw.'); }
+    source = { kind: 'file', el: video, w: video.videoWidth, h: video.videoHeight };
+    calibrate();
+  }
+  function useDemo() {
+    stopSource();
+    const sim = new Sim({ side: 25, up: 25, dist: 620, real: true }), c = document.createElement('canvas');
+    c.width = sim.w; c.height = sim.h;
+    const paint = darts => c.getContext('2d').putImageData(new ImageData(sim.frame(darts), sim.w, sim.h), 0, 0);
+    paint([]);
+    source = { kind: 'demo', el: c, w: sim.w, h: sim.h, play() {
+      let darts = [];
+      const step = () => {
+        if (darts.length === 3) darts = [];
+        else {
+          const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 60;
+          darts = [...darts, { x: g(), y: -90 + g(), tx: g() / 500, ty: -.12 + g() / 500, color: [230, 90, 30] }];
+        }
+        paint(darts);
+        demoTimer = setTimeout(step, darts.length === 3 ? 3500 : 1800);
+      };
+      clearTimeout(demoTimer); paint([]); demoTimer = setTimeout(step, 1800);
+    } };
+    calibrate();
+  }
+
+  // ---------- ijken ----------
+  const cal = $('calCanvas'), cctx = cal.getContext('2d');
+  const KALIBER = 'trebleye-ijk';
+  let drag = -1, turned = 0, steady = null, locked = false, misses = 0, tries = 0, zooms = 0, wait = 0, known = false, tipped = 0;
+  const isAuto = () => $('auto').checked;
+  function calibrate(keep) {
+    clearTimeout(timer); clearTimeout(demoTimer);
+    manual = false; steady = null; locked = known = false; misses = tries = zooms = wait = 0; eye.own = false; eye.s = 0;
+    if (!keep) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(KALIBER)); } catch (e) { /* geen opslag */ }
+      if (saved && saved.w === source.w && saved.h === source.h) {
+        // Staat de telefoon nog op dezelfde plek, dan kunnen we meteen door.
+        points = saved.points; turned = saved.turned || 0; locked = true; known = source.kind === 'camera';
+        if (source.setZoom && saved.zoom) source.setZoom(saved.zoom, true);
+      } else {
+        const r = Math.min(source.w, source.h) * 0.33; turned = 0;
+        points = Board.CAL.map(p => [source.w / 2 + p.x / 170 * r, source.h / 2 + p.y / 170 * r]);
+      }
+    } else locked = true;
+    $('camera').hidden = source.kind !== 'camera'; if (source.lock) source.lock(false);
+    $('tips').replaceChildren(); calText('Ik zoek het bord.');
+    show('calibrate'); calibrateLoop();
+  }
+  function calibrateLoop() {
+    let last = -1e9;
+    (function live() {
+      if ($('calibrate').hidden || !source) return;
+      const now = performance.now();
+      if (!manual && drag < 0 && now > wait) {
+        if (locked) follow(); else if (now - last > 350) { search(); last = performance.now(); }
+      }
+      drawCal();
+      if (countdown()) return;
+      timer = setTimeout(live, 60);
+    })();
+  }
+  // Een beeld om in te zoeken. part < 1: alleen het midden, voor een bord dat klein in beeld is.
+  function frame(size, part = 1) {
+    const w = source.w * part, h = source.h * part, k = Math.min(1, size / Math.max(w, h)), x = (source.w - w) / 2, y = (source.h - h) / 2;
+    full.width = Math.round(w * k); full.height = Math.round(h * k);
+    fctx.drawImage(source.el, -x * k, -y * k, source.w * k, source.h * k);
+    return { px: fctx.getImageData(0, 0, full.width, full.height).data, w: full.width, h: full.height, k, x, y };
+  }
+  // Zoekt het bord in het hele beeld. Geeft de vier punten in beeldpixels, of null.
+  function locate(part) {
+    const img = frame(720, part), r = Calibrate.find(img);
+    return r && Calibrate.corners(r.H).map(p => [p[0] / img.k + img.x, p[1] / img.k + img.y]);
+  }
+  // Voor de oefenserver: wat ziet de app op dit moment?
+  const seen = { found: null, took: 0, events: [] };
+  window.trebleye = () => ({ source, game, detector, tracker, points, ...seen });
+  function search() {
+    const t0 = performance.now(), found = locate(++tries % 3 ? 1 : 0.55);
+    seen.found = !!found; seen.took = Math.round(performance.now() - t0);
+    known = false;
+    if (found) { points = found; for (let i = 0; i < turned; i++) turnBoard(); locked = true; misses = 0; settle(); return; }
+    steady = null; $('tips').replaceChildren();
+    calText(tries < 8 ? 'Ik zoek het bord. Richt de camera op het hele bord.' : 'Nog geen bord. Haal de darts eruit en zorg voor licht. Of sleep de vier punten naar de buitenste draad.');
+    // Lukt het niet, dan is het bord misschien te klein in beeld: andere zoomstand proberen.
+    if (tries % 6 === 0 && source.setZoom && !source.ownZoom) source.setZoom([1.5, 2, 1][(tries / 6 - 1) % 3]);
+  }
+  // Bord gevonden: alleen nog bijstellen. Dat is veel sneller dan opnieuw zoeken, dus het raster loopt vloeiend mee.
+  function follow() {
+    const img = frame(1280), H = Board.fromCalibration(points.map(p => p.map(v => v * img.k)));
+    const fit = H && Calibrate.refine(img, H, misses || known ? [15, 9, 5, 3] : [8, 4]);
+    if (!fit || fit.quality < 0.6) { if (++misses > (known ? 5 : 2)) { locked = known = false; steady = null; tries = 0; } return; }
+    misses = 0; seen.found = true;
+    points = Calibrate.corners(fit.H).map(p => p.map(v => v / img.k));
+    settle();
+    if (performance.now() - tipped > 800) {
+      tipped = performance.now();
+      $('tips').replaceChildren(...Calibrate.advice(Board.fromCalibration(points), source.w, source.h, source.zoom).concat(Calibrate.light(img, fit.H)).map(t => el('li', '', t)));
+    }
+    if (steady && steady.n > 2 && !source.ownZoom) autoZoom();
+    if (!isAuto()) calText('Bord gevonden. Staat de 20 goed? Tik op Start.');
+    else if (steady && !steady.from) calText('Bord gevonden. Houd de telefoon stil of zet hem neer.');
+  }
+  // Zoomt de camera tot het bord het beeld vult: dan zijn de punten van de darts scherper te zien.
+  function autoZoom() {
+    if (!source.setZoom || zooms > 2) return;
+    const H = Board.fromCalibration(points); let edge = 0;
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, p = Board.apply(H, 235 * Math.sin(a), 235 * Math.cos(a)); edge = Math.max(edge, Math.abs(p[0] / source.w - .5), Math.abs(p[1] / source.h - .5)); }
+    const want = Math.max(1, Math.min(2.5, source.zoom * 0.47 / edge));
+    zooms++;
+    if (Math.abs(want / source.zoom - 1) > 0.1) source.setZoom(want); else zooms = 9;
+  }
+  // Ligt het raster even op dezelfde plek, dan tellen we af en beginnen we.
+  function settle() {
+    const off = steady ? Math.max(...points.map((p, i) => Math.hypot(p[0] - steady.at[i][0], p[1] - steady.at[i][1]))) : 0;
+    const size = Math.hypot(points[0][0] - points[2][0], points[0][1] - points[2][1]);
+    if (!steady || off > size * 0.04) steady = { at: points, n: 1, from: 0 };
+    else if (++steady.n >= (known ? 4 : 8) && !steady.from) steady.from = performance.now();
+  }
+  function countdown() {
+    const on = isAuto() && !manual, left = on && locked && steady && steady.from && performance.now() > wait ? (known ? 0 : 3) - (performance.now() - steady.from) / 1000 : null;
+    $('autoNum').textContent = left === null ? '' : Math.max(1, Math.ceil(left));
+    $('autoBox').dataset.step = left !== null ? 'tel' : on ? 'zoek' : 'hand';
+    if (left !== null) calText('Ik begin vanzelf. Staat de 20 goed en is het bord leeg?');
+    if (left === null || left > 0) return false;
+    start(); return true;
+  }
+  function setAuto(on) {
+    $('auto').checked = $('calAuto').checked = on; steady = null; known = false; keepForm(); manual = false;
+  }
+  function turnBoard() { points = Calibrate.corners(Calibrate.turn(Board.fromCalibration(points), 2)); }
+  function calText(text) { if ($('calMsg').textContent !== text) $('calMsg').textContent = text; }
+  function grid(ctx, H, unit) {
+    const { R, ORDER } = Board, at = (a, r) => Board.apply(H, r * Math.sin(a), -r * Math.cos(a));
+    ctx.lineWidth = 1.5 * unit; ctx.strokeStyle = '#ffffff';
+    for (const r of [R.bull, R.outerBull, R.trebleIn, R.trebleOut, R.doubleIn, R.doubleOut]) {
+      ctx.beginPath(); for (let i = 0; i <= 72; i++) ctx.lineTo(...at(i * Math.PI / 36, r)); ctx.stroke();
+    }
+    ctx.font = `bold ${15 * unit}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < 20; i++) {
+      const a = (i * 18 - 9) * Math.PI / 180;
+      ctx.beginPath(); ctx.moveTo(...at(a, R.outerBull)); ctx.lineTo(...at(a, R.doubleOut)); ctx.stroke();
+      const p = at(a + Math.PI / 20, 135);
+      ctx.lineWidth = 4 * unit; ctx.strokeStyle = '#000'; ctx.strokeText(ORDER[i], ...p); ctx.fillStyle = '#fff'; ctx.fillText(ORDER[i], ...p);
+      ctx.lineWidth = 1.5 * unit; ctx.strokeStyle = '#ffffff';
+    }
+  }
+
+  // ---------- inzoomen op het scherm ----------
+  // eye: s = schermpixels per beeldpixel, (x, y) = midden. Volgt het bord vanzelf, tot je zelf knijpt of schuift.
+  const eye = { s: 0, x: 0, y: 0, own: false };
+  const wide = () => Math.min(cal.width / source.w, cal.height / source.h);
+  function aimEye() {
+    const d = Math.min(3, devicePixelRatio || 1), W = Math.round(cal.clientWidth * d), HH = Math.round(cal.clientHeight * d);
+    if (cal.width !== W || cal.height !== HH) { cal.width = W; cal.height = HH; }
+    if (eye.own) return;
+    let s = wide(), x = source.w / 2, y = source.h / 2;
+    const H = locked && Board.fromCalibration(points);
+    if (H) { const c = Calibrate.corners(H), r = Math.max(...c.map(p => Math.hypot(p[0] - (c[0][0] + c[2][0]) / 2, p[1] - (c[0][1] + c[2][1]) / 2))) * 1.4; [x, y] = Board.apply(H, 0, 0); s = Math.max(s, Math.min(cal.width, cal.height) / 2 / r); }
+    if (!eye.s) Object.assign(eye, { s, x, y }); else { eye.s += .25 * (s - eye.s); eye.x += .25 * (x - eye.x); eye.y += .25 * (y - eye.y); }
+  }
+  // Knijpen, slepen en scrollen op een canvas. at: plek in schermpixels van de canvas.
+  function gestures(c, o) {
+    const on = new Map(), at = e => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
+    const pair = () => { const [a, b] = [...on.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
+    c.addEventListener('pointerdown', e => { on.set(e.pointerId, at(e)); try { c.setPointerCapture(e.pointerId); } catch (x) { /* al weg */ } if (on.size === 1) o.down && o.down(at(e)); else o.cancel && o.cancel(); });
+    c.addEventListener('pointermove', e => {
+      if (!on.has(e.pointerId)) return;
+      const p = at(e), was = on.get(e.pointerId), old = on.size === 2 && pair(); on.set(e.pointerId, p);
+      if (old) { const n = pair(); o.zoom(n.d / old.d, n.x, n.y); o.pan(n.x - old.x, n.y - old.y); }
+      else if (on.size === 1 && !(o.move && o.move(p))) o.pan(p[0] - was[0], p[1] - was[1]);
+    });
+    for (const t of ['pointerup', 'pointercancel']) c.addEventListener(t, e => { on.delete(e.pointerId); o.up && o.up(); });
+    c.addEventListener('wheel', e => { e.preventDefault(); o.zoom(Math.exp(-e.deltaY / 400), ...at(e)); }, { passive: false });
+  }
+  const toSource = p => [eye.x + (p[0] - cal.width / 2) / eye.s, eye.y + (p[1] - cal.height / 2) / eye.s];
+  const clampEye = () => { eye.x = Math.max(0, Math.min(source.w, eye.x)); eye.y = Math.max(0, Math.min(source.h, eye.y)); };
+  function zoomEye(f, px = cal.width / 2, py = cal.height / 2) {
+    const [x, y] = toSource([px, py]), s = Math.max(wide(), Math.min(wide() * 16, eye.s * f));
+    eye.own = true; eye.s = s; eye.x = x - (px - cal.width / 2) / s; eye.y = y - (py - cal.height / 2) / s; clampEye();
+  }
+  const pointsOn = () => manual || !isAuto() || !locked;
+  function drawCal() {
+    aimEye(); $('eyeFit').hidden = !eye.own;
+    const u = Math.min(3, devicePixelRatio || 1) / eye.s; // beeldpixels per schermpunt
+    cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.fillStyle = '#000'; cctx.fillRect(0, 0, cal.width, cal.height);
+    cctx.setTransform(eye.s, 0, 0, eye.s, cal.width / 2 - eye.x * eye.s, cal.height / 2 - eye.y * eye.s);
+    cctx.drawImage(source.el, 0, 0, source.w, source.h);
+    const H = Board.fromCalibration(points);
+    if (H && (locked || pointsOn())) grid(cctx, H, u);
+    // Punten alleen tonen als je ze nodig hebt.
+    if (pointsOn() && (manual || tries >= 8 || !isAuto())) points.forEach(([x, y], i) => {
+      cctx.beginPath(); cctx.arc(x, y, 13 * u, 0, 7); cctx.lineWidth = 3 * u; cctx.strokeStyle = '#ff4d53'; cctx.stroke();
+      cctx.font = `bold ${15 * u}px sans-serif`; cctx.textAlign = 'center';
+      const ty = y + (i === 2 ? 28 : -26) * u;
+      cctx.lineWidth = 4 * u; cctx.strokeStyle = '#000'; cctx.strokeText(Board.CAL[i].label, x, ty); cctx.fillStyle = '#ff4d53'; cctx.fillText(Board.CAL[i].label, x, ty);
+    });
+    if (drag >= 0) { // vergrootglas
+      const [x, y] = points[drag], r = 62 * u, z = 3, [l, t] = toSource([0, 0]), [rr] = toSource([cal.width, 0]), lx = x > eye.x ? l + r + 8 * u : rr - r - 8 * u, ly = t + r + 8 * u;
+      cctx.save(); cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7); cctx.clip(); cctx.fillStyle = '#000'; cctx.fillRect(lx - r, ly - r, 2 * r, 2 * r);
+      cctx.drawImage(source.el, lx - x * z, ly - y * z, source.w * z, source.h * z); cctx.restore();
+      cctx.lineWidth = 2 * u; cctx.strokeStyle = '#ff4d53'; cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7);
+      cctx.moveTo(lx - 14 * u, ly); cctx.lineTo(lx + 14 * u, ly); cctx.moveTo(lx, ly - 14 * u); cctx.lineTo(lx, ly + 14 * u); cctx.stroke();
+    }
+  }
+  let grab = [0, 0];
+  gestures(cal, {
+    down(p) {
+      if (!source || !pointsOn()) return;
+      const [x, y] = toSource(p), d = points.map(q => Math.hypot(q[0] - x, q[1] - y)), i = d.indexOf(Math.min(...d));
+      if (d[i] * eye.s > 50 * Math.min(3, devicePixelRatio || 1)) return;
+      manual = true; eye.own = true; calText('Zet de vier punten op de buitenste draad en tik op Start.'); drag = i; grab = [points[i][0] - x, points[i][1] - y];
+    },
+    move(p) {
+      if (drag < 0) return false;
+      const [x, y] = toSource(p);
+      points[drag] = [Math.max(0, Math.min(source.w, x + grab[0])), Math.max(0, Math.min(source.h, y + grab[1]))]; return true;
+    },
+    up() { drag = -1; }, cancel() { drag = -1; },
+    zoom: (f, x, y) => source && zoomEye(f, x, y),
+    pan(dx, dy) { if (!source || (!eye.own && Math.hypot(dx, dy) < 3)) return; eye.own = true; eye.x -= dx / eye.s; eye.y -= dy / eye.s; clampEye(); }
+  });
+  // Zelfde gebaren op het camerabeeld tijdens het spel.
+  const near = { s: 1, x: 0, y: 0 };
+  function zoomNear(f, px, py) {
+    const c = $('preview'), s = Math.max(1, Math.min(6, near.s * f)); if (px == null) { px = c.width / 2; py = c.height / 2; }
+    near.x = px - (px - near.x) * s / near.s; near.y = py - (py - near.y) * s / near.s; near.s = s; panNear(0, 0);
+  }
+  function panNear(dx, dy) {
+    const c = $('preview');
+    near.x = Math.min(0, Math.max(c.width * (1 - near.s), near.x + dx)); near.y = Math.min(0, Math.max(c.height * (1 - near.s), near.y + dy));
+    c.style.touchAction = near.s > 1 ? 'none' : 'pan-y'; if (region && view && game) drawPreview();
+  }
+  gestures($('preview'), { zoom: zoomNear, pan: panNear });
+
+  // ---------- herkennen ----------
+  // Tekent steeds het hele beeld verschoven: Safari kan niet altijd goed uit een video knippen.
+  function crop(x, y) {
+    const k = region.w / region.sw;
+    wctx.clearRect(0, 0, region.w, region.h);
+    wctx.drawImage(source.el, -x * k, -y * k, source.w * k, source.h * k);
+    return wctx.getImageData(0, 0, region.w, region.h).data;
+  }
+  function build() {
+    const H = Board.fromCalibration(points);
+    region = H && Board.region(H, source.w, source.h, 680, source.zoom);
+    if (!region || region.w < 80 || region.h < 80) { calText('De vier punten kloppen niet. Zet ze op de buitenste draad.'); return; }
+    if (source.kind !== 'demo') try { localStorage.setItem(KALIBER, JSON.stringify({ w: source.w, h: source.h, points, turned, zoom: source.zoom })); } catch (e) { /* geen opslag */ }
+    work.width = $('preview').width = region.w; work.height = $('preview').height = region.h;
+    const habit = detector && detector.habit; // geleerde hoek van je darts meenemen
+    detector = new Detector(region); if (habit) detector.habit = habit;
+    tracker = new Tracker(region, H, crop);
+    view = tracker.next(); detector.setEmpty(view.px);
+    paused = false; return true;
+  }
+  async function start() {
+    locked = true;
+    if (!build()) { manual = true; clearTimeout(timer); return calibrateLoop(); }
+    paused = game && game.turn.darts.length > 0;
+    samples = []; shift = { x: 0, y: 0 };
+    if (source.lock) source.lock(true);
+    if (!game) game = newGame();
+    show('play'); render();
+    say(paused ? 'Klaar. Haal de darts uit het bord en tik op Bord is leeg.' : 'Gooi maar. Ik kijk mee.', paused);
+    if (source.kind === 'file') await video.play();
+    if (source.play) source.play();
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {});
+    clearTimeout(timer); loop();
+  }
+  function loop() {
+    if (!detector) return;
+    const began = performance.now();
+    if (source.kind === 'camera' && (video.videoWidth !== source.w || video.videoHeight !== source.h)) { // telefoon gedraaid
+      source.w = video.videoWidth; source.h = video.videoHeight; detector = null;
+      return calibrate();
+    }
+    view = tracker.next();
+    let e = null;
+    if (!paused) {
+      if (tracker.lost && tracker.lost % 20 === 0) refind();
+      else if (view.moved) moved();
+      else e = detector.process(view.px, view);
+    }
+    drawPreview(); measure();
+    if (e) onEvent(e);
+    if (source.kind === 'file' && video.ended) return say('De video is afgelopen.');
+    const spent = performance.now() - began;
+    pace += 0.1 * (Math.max(spent + 5, 66) - pace);
+    timer = setTimeout(loop, Math.max(5, 66 - spent));
+  }
+  function onEvent(e) {
+    if (seen.events.length < 50) seen.events.push({ ...e, image: undefined });
+    if (e.type === 'dart') {
+      const x = e.x + shift.x, y = e.y + shift.y, hit = Board.scoreAt(x, y);
+      e = { ...e, n: hit.n, m: hit.m, sure: e.sure && hit.margin > 2 };
+      if (!game.add({ id: e.id, n: e.n, m: e.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure })) return;
+      if (thud && !e.late) Sound.land(e);
+      const s = game.state();
+      say(e.late ? `Verstopte dart gevonden: ${Board.label(e)}` : e.sure ? `Gezien: ${Board.label(e)}` : `Ik twijfel over ${Board.label(e)}. Tik erop als het niet klopt.`, !e.sure);
+      if (s.turn.over) finishTurn(s);
+    } else if (e.type === 'fix') {
+      const i = game.turn.darts.findIndex(d => d.id === e.id && !d.manual), x = e.x + shift.x, y = e.y + shift.y, hit = Board.scoreAt(x, y);
+      if (i < 0) return;
+      const was = Board.label(game.turn.darts[i]);
+      game.replace(i, { id: e.id, n: hit.n, m: hit.m, x, y, rx: e.x, ry: e.y, doubt: !e.sure });
+      if (Board.label(hit) !== was) say(`Nu beter te zien: ${was} is ${Board.label(hit)} geworden.`);
+    } else if (e.type === 'removing') say('Darts worden eruit gehaald.');
+    else if (e.type === 'cleared') { if (view.drift > 4) rebuild(); if (game.turn.darts.length && endTurn()) say('Bord leeg. Volgende beurt.'); }
+    else if (e.type === 'blocked') {
+      if (game.turn.darts.length) say('Er staat iets in beeld of het licht is anders. Ik wacht even.', true); else rebuild();
+    }
+    render();
+  }
+  // Opnieuw beginnen vanaf waar het bord nu ligt.
+  function rebuild() { points = Calibrate.corners(tracker.H); build(); }
+  // Bord uit beeld of iets ervoor: af en toe opnieuw zoeken.
+  function refind() {
+    const found = locate();
+    if (!found) return say('Ik zie het bord niet goed. Staat er iemand voor?', true);
+    let H = Board.fromCalibration(found);
+    for (let i = 0; i < turned; i++) H = Calibrate.turn(H, 2);
+    tracker.H = H; tracker.lost = 0; say('Bord weer gevonden.');
+  }
+  // De camera staat op een heel andere plek dan bij de start.
+  function moved() {
+    const darts = game.turn.darts.length > 0;
+    rebuild(); paused = darts;
+    say(darts ? 'De camera is verplaatst en ik heb opnieuw gekalibreerd. Haal de darts eruit en tik op Bord is leeg.' : 'De camera is verplaatst. Ik heb zelf opnieuw gekalibreerd, gooi maar door.', darts);
+  }
+  // Meetregel: handig als er iets niet werkt.
+  let measured = 0;
+  function live(text, on) { $('liveText').textContent = text; $('live').classList.toggle('on', on); }
+  function measure() {
+    if (performance.now() - measured < 300) return;
+    measured = performance.now();
+    live(paused ? 'Pauze' : tracker.lost ? 'Bord kwijt' : 'Camera aan', !paused && !tracker.lost);
+    $('emptyNow').hidden = !paused;
+    if (!paused && !game.turn.darts.length && !tracker.lost) $('light').textContent = Calibrate.light({ px: view.px, w: region.w, h: region.h }, region.H).join(' ');
+    const i = detector.info, pc = v => Math.round(v * 100);
+    $('measure').textContent = `Meting: ${paused ? 'gepauzeerd' : i.state} | raster ${pc(tracker.quality)}% | beweging ${(i.motion * 100).toFixed(1)} (max ${(i.limit * 100).toFixed(1)}) | verschil ${i.changed} (dart vanaf ${Math.round(detector.minArea)}) | ruis ${detector.noise.toFixed(1)} | ${(1000 / (pace || 66)).toFixed(0)} beelden/s | ${source.w}x${source.h}`;
+  }
+  // Bord is leeg: niet geziene darts zijn missers.
+  function endTurn() {
+    const open = !game.state().turn.over;
+    while (game.add({ n: 0, m: 0 })) { /* aanvullen tot drie */ }
+    if (open) callTurn(game.state(), 0);
+    return nextTurn();
+  }
+  function nextTurn() {
+    for (const d of game.turn.darts) if (d.rx != null) samples.push({ x: d.rx, y: d.ry, n: d.n, m: d.m });
+    shift = Learn.shift(samples);
+    if (!game.next()) return false;
+    const s = game.state(), left = s.players[s.turn.p].left;
+    if (speak && left <= 170 && Learn.checkout(left, 3, game.doubleOut)) Sound.call(['r' + left], 1.6);
+    return true;
+  }
+  function drawPreview() {
+    const g = $('preview').getContext('2d');
+    if (tab === 'map') return;
+    if (still.width !== region.w || still.height !== region.h) { still.width = region.w; still.height = region.h; }
+    still.getContext('2d').putImageData(new ImageData(view.px, region.w, region.h), 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, region.w, region.h); g.setTransform(near.s, 0, 0, near.s, near.x, near.y); g.drawImage(still, 0, 0);
+    for (const d of game.turn.darts) if (d.rx != null) {
+      const [x, y] = Board.apply(region.H, d.rx, d.ry);
+      g.beginPath(); g.arc(x, y, 12 / Math.sqrt(near.s), 0, 7); g.lineWidth = 4 / near.s; g.strokeStyle = '#ffffff'; g.stroke();
+    }
+  }
+  function won(s) {
+    $('wonTitle').textContent = `${s.players[s.winner].name} wint!`;
+    const row = (k, f) => { const d = el('div'); d.append(el('span', '', k), ...s.players.map(p => el('b', '', f(p)))); return d; };
+    $('wonStats').replaceChildren(...(s.players.length > 1 ? [row('', p => p.name)] : []), row('Gemiddeld', p => p.avg.toFixed(1).replace('.', ',')), row('Beste beurt', p => p.best), row('Darts gegooid', p => p.thrown), row('Over', p => p.left));
+    drawHeat('heat', game.turns.filter(t => t.p === s.winner).flatMap(t => t.darts));
+    if (!$('won').open) { $('won').showModal(); confetti($('won'), 170); }
+  }
+  function finishTurn(s) {
+    if (s.winner !== null) won(s);
+    const text = s.winner !== null ? `${s.players[s.winner].name} wint!` : s.turn.bust ? 'Dood' : String(s.turn.sum);
+    if (s.winner !== null || s.turn.bust) say(s.winner !== null ? text : 'Dood: te veel gegooid of geen goede dubbel. De score blijft staan.');
+    callTurn(s, .5);
+  }
+  // De caller roept de beurt. Zonder stempakket valt hij terug op de Engelse stem van het toestel.
+  function callTurn(s, wait) {
+    shout(s);
+    if (!speak) return;
+    const key = s.winner !== null ? 'match' : s.turn.bust ? 'bust' : String(s.turn.sum);
+    if (Sound.call([key], wait) || !window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance({ match: 'Game shot, and the match!', bust: 'Bust!', 0: 'No score!' }[key] || key + '!'); u.lang = 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+
+  // ---------- spel ----------
+  function newGame() {
+    const f = $('form').elements; keepForm();
+    speak = f.speak.checked; thud = f.thud.checked;
+    const players = [f.p1.value.trim() || 'Speler 1', f.p2.value.trim()].filter(Boolean);
+    return Object.assign(new Game({ start: +f.start.value, players, doubleOut: f.double.checked }), { id: mine.id(), at: Date.now(), demo: !!source && source.kind === 'demo' });
+  }
+  const KEY = 'raakpunt-partij';
+  function save(s) {
+    if (!mine.keep(game, s.winner !== null)) say('Dit potje kan niet worden bewaard: de opslag van je browser is vol of uitgeschakeld.', true);
+    try { if (s.winner !== null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(game)); } catch (e) { /* geen opslag */ }
+  }
+  let shown = 0, tab = 'map', wasLeft = [], wasTurn = -1;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  // Loopt een paar tellen mee met het scherm; draw krijgt 0 tot 1.
+  function animate(ms, draw) {
+    if (calm.matches) return draw(1);
+    const from = performance.now(), step = () => { const t = Math.min(1, (performance.now() - from) / ms); if (draw(t) !== false && t < 1) requestAnimationFrame(step); };
+    step();
+  }
+  // Score telt zichtbaar af.
+  function countTo(b, from, to) { animate(450, t => { b.textContent = Math.round(from + (to - from) * (1 - (1 - t) ** 3)); return b.isConnected || t === 0; }); }
+  // Grote uitroep over het bord; vanaf 100 over het hele scherm.
+  let callTimer = 0;
+  function shout(s) {
+    const c = $('call'), sum = s.turn.sum; if (s.winner !== null) return;
+    c.replaceChildren(el('b', '', s.turn.bust ? 'Dood' : sum), ...(sum >= 100 && !s.turn.bust ? [el('span', '', sum === 180 ? 'Maximum!' : sum >= 140 ? 'Wat een beurt!' : 'Ton!')] : []));
+    c.className = ''; void c.offsetWidth; c.className = s.turn.bust ? 'go bust' : sum === 180 ? 'go ton max' : sum >= 100 ? 'go ton' : 'go';
+    if (sum >= 140 && !s.turn.bust) confetti(document.body, sum === 180 ? 160 : 70);
+    clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, sum >= 100 ? 2300 : 1500);
+  }
+  // Snippers in de kleuren van het bord.
+  function confetti(home, count) {
+    if (calm.matches) return;
+    const c = $('fx'), g = c.getContext('2d'); home.append(c); c.hidden = false; c.width = innerWidth; c.height = innerHeight;
+    const run = c.run = {}, bits = Array.from({ length: count }, () => { const a = Math.random() * 6.283, v = 5 + Math.random() * 13; return { x: c.width / 2, y: c.height * .42, vx: Math.cos(a) * v * .8, vy: Math.sin(a) * v - 6, w: 5 + Math.random() * 7, a, s: Math.random() * .3 - .15, col: ['#e0343a', '#f5f5f3', '#17885a', '#ead9b0'][Math.random() * 4 | 0] }; });
+    let last = performance.now();
+    animate(2600, t => {
+      if (c.run !== run) return false;
+      const now = performance.now(), d = Math.min(3, (now - last) / 16.7); last = now;
+      g.clearRect(0, 0, c.width, c.height); g.globalAlpha = Math.min(1, (1 - t) * 3);
+      for (const b of bits) { b.vy += .32 * d; b.vx *= .985; b.x += b.vx * d; b.y += b.vy * d; b.a += b.s * d; g.setTransform(Math.cos(b.a), Math.sin(b.a), 0, 1, b.x, b.y); g.fillStyle = b.col; g.fillRect(-b.w / 2, -b.w / 4, b.w, b.w / 2); }
+      g.setTransform(1, 0, 0, 1, 0, 0); if (t === 1) c.hidden = true;
+    });
+  }
+  function render() {
+    const s = game.state(), me = s.players[s.turn.p];
+    const way = s.turn.over ? null : Learn.checkout(me.left, 3 - game.turn.darts.length, game.doubleOut);
+    $('match').textContent = game.start + (game.doubleOut ? ' dubbel uit' : ' vrij uit');
+    save(s);
+    const nr = v => v.toFixed(1).replace('.', ',');
+    $('scores').replaceChildren(...s.players.map((p, i) => {
+      const on = i === s.turn.p, d = el('div', 'player' + (on ? ' on' : '') + (s.players.length > 1 ? ' two' : '')), facts = el('dl');
+      for (const [k, v] of [['Gemiddeld', nr(p.avg)], ['Laatste', p.last == null ? '–' : p.last], ['Beste', p.best]]) { const f = el('div'); f.append(el('dt', '', k), el('dd', '', v)); facts.append(f); }
+      // Laatste beurten als staafjes: vol is 180.
+      const bars = el('div', 'bars'), list = p.sums.slice(-10); bars.setAttribute('aria-hidden', 'true');
+      for (let k = 0; k < 10; k++) { const v = list[k], bar = el('i', v >= 100 ? 'ton' : ''); bar.style.height = v == null ? '2px' : Math.max(3, v / 180 * 26) + 'px'; bars.append(bar); }
+      const left = el('b', '', p.left); d.append(el('span', 'name', p.name), left, ...(s.players.some(q => q.sums.length) ? [bars] : []), facts);
+      if (on && game.turns.length !== wasTurn && s.players.length > 1) d.classList.add('up');
+      if (wasLeft[i] != null && wasLeft[i] !== p.left) countTo(left, wasLeft[i], p.left);
+      wasLeft[i] = p.left;
+      return d;
+    }));
+    const out = el('p', 'out' + (way ? ' on' : me.left > 170 ? ' far' : ''));
+    if (way) out.append('Uitgooien', ...way.path.map(t => el('i', '', Board.label(t))));
+    else out.textContent = s.winner !== null ? `${s.players[s.winner].name} wint!` : me.left > 170 ? 'Nog niet uit te gooien' : 'Deze beurt niet uit te gooien';
+    $('scores').append(out);
+    wasTurn = game.turns.length; wasLeft.length = s.players.length;
+    aim = way ? way.path[0] : null;
+    const slots = [0, 1, 2].map(i => {
+      const d = game.turn.darts[i], b = el('button', d ? (d.doubt ? 'doubt' : d.n === 25 || d.m === 3 ? 'red' : d.m === 2 ? 'green' : '') + (i === game.turn.darts.length - 1 && game.turn.darts.length > shown ? ' fresh' : '') : 'add', d ? Board.label(d) : '+');
+      b.setAttribute('aria-label', d ? `Dart ${i + 1}: ${Board.label(d)}, wijzigen` : `Dart ${i + 1} invoeren`);
+      b.disabled = !d && s.turn.over;
+      b.onclick = () => pick(d ? i : -1);
+      return b;
+    });
+    const landed = game.turn.darts.length > shown;
+    shown = game.turn.darts.length;
+    $('slots').replaceChildren(...slots, el('div', s.turn.bust ? 'sum dead' : 'sum', s.turn.bust ? 'Dood' : s.turn.sum));
+    $('next').textContent = s.winner !== null ? 'Nieuwe partij' : 'Volgende beurt';
+    $('tabs').hidden = $('empty').hidden = $('recal').hidden = $('report').hidden = $('measure').hidden = !source;
+    if (!source) { tab = 'map'; $('emptyNow').hidden = true; $('light').textContent = ''; live('Met de hand', false); }
+    $('map').hidden = tab !== 'map'; $('camView').hidden = tab === 'map';
+    $('tabMap').setAttribute('aria-pressed', tab === 'map'); $('tabCam').setAttribute('aria-pressed', tab !== 'map');
+    if (landed && tab === 'map') animate(520, t => { if (game && shown === game.turn.darts.length) drawMap(t); else return false; }); else drawMap();
+    if (landed) { const e = $('eye'); e.classList.remove('blink'); void e.getBoundingClientRect(); e.classList.add('blink'); }
+  }
+  let aim = null;
+  const plain = document.createElement('canvas'); plain.width = plain.height = 900;
+  const dim = document.createElement('canvas'); dim.width = dim.height = 900;
+  const poster = document.createElement('canvas'); poster.width = poster.height = 1100;
+  // Dart op zijn plek; f = 1 is nog onderweg, 0 is geland.
+  function fly(g, size, x, y, dx, dy, f) { g.globalAlpha = 1 - f; Draw.dart(g, size, 226, x + dx * f * 1.6, y + dy * f * 1.6, dx * (1 + f * .5), dy * (1 + f * .5)); g.globalAlpha = 1; }
+  const slow = t => Math.max(0, 1 - Math.min(1, t)) ** 2;
+  function drawHero(t) {
+    const g = $('hero').getContext('2d'); g.clearRect(0, 0, 1100, 1100); g.drawImage(poster, 0, 0);
+    [[-9, -101, -62, 92], [2, -104, 4, 112], [11, -100, 70, 84]].forEach((d, i) => { const p = t * 4.2 - i * 1.3 - .3; if (p > 0) fly(g, 1100, ...d, slow(p)); });
+  }
+  function drawBoards(first) {
+    Draw.board(plain.getContext('2d'), 900, 226); Draw.board(poster.getContext('2d'), 1100, 226);
+    const g = dim.getContext('2d'); g.clearRect(0, 0, 900, 900); g.drawImage(plain, 0, 0);
+    // Zaallicht: het bord ligt in het halfdonker, geraakte vakken lichten op.
+    const light = g.createRadialGradient(450, 380, 80, 450, 450, 460); light.addColorStop(0, 'rgb(12 13 15 / .30)'); light.addColorStop(1, 'rgb(12 13 15 / .66)');
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = light; g.fillRect(0, 0, 900, 900); g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#f5f5f3'; g.font = '700 50px Archivo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    Board.ORDER.forEach((n, i) => { const a = i * Math.PI / 10; g.fillText(n, 450 + 388 * Math.sin(a), 452 - 388 * Math.cos(a)); });
+    if (first) animate(1300, drawHero); else drawHero(1);
+    if (game) drawMap();
+  }
+  const LIT = d => d.n === 25 || d.m === 3 ? '#ff4148' : d.m === 2 ? '#22c07c' : '#fff3d0';
+  function drawMap(t = 1) {
+    const g = $('map').getContext('2d'), k = 450 / 226, darts = game.turn.darts, land = Math.min(1, t / .45);
+    g.clearRect(0, 0, 900, 900); g.drawImage(dim, 0, 0);
+    const at = darts.map(d => { const own = d.x != null && Board.label(Board.scoreAt(d.x, d.y)) === Board.label(d); return own ? [d.x, d.y] : Draw.spot(d.n, d.m) || (d.x != null ? [d.x, d.y] : null); });
+    const glow = (d, spot, alpha) => { g.save(); g.globalAlpha = alpha; g.shadowColor = LIT(d); g.shadowBlur = 34; Draw.segment(g, 900, 226, d.n, d.m, LIT(d), spot && Math.hypot(...spot)); g.restore(); };
+    darts.forEach((d, i) => glow(d, at[i], i === darts.length - 1 ? (land < 1 ? 0 : .8 + .2 * (1 - t)) : .62));
+    // Uitgooien: hier moet de volgende dart heen.
+    if (aim && (darts.length < 3)) {
+      g.save(); g.globalAlpha = .9; g.shadowColor = LIT(aim); g.shadowBlur = 46; Draw.segment(g, 900, 226, aim.n, aim.m, LIT(aim), 130); g.restore();
+      const p = Draw.spot(aim.n, aim.m), x = 450 + p[0] * k, y = 450 + p[1] * k;
+      g.lineWidth = 5; g.strokeStyle = '#fff'; g.beginPath(); g.arc(x, y, 34, 0, 7); g.stroke();
+      for (let q = 0; q < 4; q++) { const c = Math.cos(q * Math.PI / 2), v = Math.sin(q * Math.PI / 2); g.beginPath(); g.moveTo(x + c * 24, y + v * 24); g.lineTo(x + c * 48, y + v * 48); g.stroke(); }
+    }
+    at.forEach((p, i) => {
+      if (!p) return;
+      const last = i === darts.length - 1, a = -.32 + i * .32, dx = Math.sin(a) * 78, dy = Math.min(Math.cos(a) * 78, 206 - p[1]);
+      if (last && land === 1 && t < 1) { const q = (t - .45) / .55; g.lineWidth = 9 * (1 - q); g.strokeStyle = LIT(darts[i]); g.globalAlpha = 1 - q; g.beginPath(); g.arc(450 + p[0] * k, 450 + p[1] * k, 16 + 130 * q, 0, 7); g.stroke(); g.globalAlpha = 1; }
+      fly(g, 900, p[0], p[1], dx, dy, last ? slow(land) : 0);
+    });
+  }
+  // Kaart van alle darts van een speler.
+  function drawHeat(id, darts) {
+    const g = $(id).getContext('2d'), k = 320 / 226; g.clearRect(0, 0, 640, 640); g.drawImage(dim, 0, 0, 640, 640);
+    const at = darts.map(d => d.x != null ? [d.x, d.y] : Draw.spot(d.n, d.m)).filter(Boolean);
+    if (at.length > 120) { // veel darts: hoe vaker, hoe feller
+      const n = 160, c = document.createElement('canvas'), q = c.getContext('2d'), img = q.createImageData(n, n), sum = new Float32Array(n * n); c.width = c.height = n; let top = 0;
+      for (const p of at) { const x = 80 + p[0] * k / 4, y = 80 + p[1] * k / 4; for (let v = Math.max(0, y - 9 | 0); v < Math.min(n, y + 9); v++) for (let u = Math.max(0, x - 9 | 0); u < Math.min(n, x + 9); u++) top = Math.max(top, sum[v * n + u] += Math.exp(-((u - x) ** 2 + (v - y) ** 2) / 16)); }
+      sum.forEach((v, i) => { const f = Math.sqrt(v / top), hot = Math.max(0, f - .7) / .3; img.data.set([232 + 23 * hot, 40 + 190 * hot, 48 + 150 * hot, 235 * Math.min(1, f * 1.25)], i * 4); });
+      q.putImageData(img, 0, 0); g.drawImage(c, 0, 0, 640, 640); return;
+    }
+    g.globalCompositeOperation = 'lighter';
+    for (const q of at) {
+      const x = 320 + q[0] * k, y = 320 + q[1] * k, c = g.createRadialGradient(x, y, 0, x, y, 34); c.addColorStop(0, 'rgb(255 90 70 / ' + Math.min(.75, 24 / at.length) + ')'); c.addColorStop(1, 'rgb(224 40 50 / 0)');
+      g.fillStyle = c; g.fillRect(x - 34, y - 34, 68, 68); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------- met de hand invoeren of verbeteren ----------
+  let picking = -1, mult = 1;
+  function pick(i) {
+    picking = i; mult = i >= 0 ? game.turn.darts[i].m || 1 : 1;
+    $('pickTitle').textContent = i >= 0 ? `Dart ${i + 1} verbeteren (nu ${Board.label(game.turn.darts[i])})` : 'Dart invoeren';
+    // Buurvakken eerst: daar ligt het goede antwoord bijna altijd.
+    const d = i >= 0 && game.turn.darts[i], close = d && d.x != null ? Board.near(d.x, d.y) : [];
+    $('close').hidden = !close.length;
+    $('close').replaceChildren(...(d && d.doubt ? [d] : []).concat(close).slice(0, 4).map(o => {
+      const b = el('button', o === d ? 'yes' : '', Board.label(o)); if (o === d) b.append(el('span', '', 'klopt'));
+      b.onclick = () => commit({ n: o.n, m: o.m }); return b;
+    }));
+    drawPick(); $('picker').showModal();
+  }
+  function drawPick() {
+    $('mult').replaceChildren(...['Enkel', 'Dubbel', 'Triple'].map((t, i) => {
+      const b = el('button', '', t); b.setAttribute('aria-pressed', mult === i + 1); b.onclick = () => { mult = i + 1; drawPick(); }; return b;
+    }));
+    $('numbers').replaceChildren(...[...Array(20).keys()].map(i => i + 1).concat(25).map(n => {
+      const b = el('button', '', n === 25 && mult === 2 ? 'Bull' : n); b.disabled = n === 25 && mult === 3; b.onclick = () => commit({ n, m: mult }); return b;
+    }));
+  }
+  function commit(d) {
+    $('picker').close();
+    if (picking >= 0) { const o = game.turn.darts[picking]; game.replace(picking, { ...d, manual: true, id: o.id, rx: o.rx, ry: o.ry, x: o.x, y: o.y }); } else game.add(d);
+    say(''); const s = game.state(); if (s.turn.over) finishTurn(s);
+    render();
+  }
+
+  // ---------- fout melden: een plaatje met alles erop ----------
+  function report() {
+    const c = document.createElement('canvas'), { w, h } = region, g = c.getContext('2d'), lines = [
+      'Trebleye ' + new Date().toLocaleString('nl-NL'),
+      'Geteld: ' + (game.turn.darts.map(d => Board.label(d) + (d.manual ? ' (verbeterd)' : '') + (d.rx != null ? ` [${d.rx.toFixed(1)}, ${d.ry.toFixed(1)}]` : '')).join('  ') || 'niets'),
+      ...$('measure').textContent.split(' | ').reduce((a, t, i) => { if (i % 4) a[a.length - 1] += ' | ' + t; else a.push(t); return a; }, [])];
+    c.width = w * 2; c.height = h + 30 * lines.length + 20;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.putImageData(new ImageData(detector.empty.px.slice(), w, h), 0, 0); g.putImageData(new ImageData(view.px.slice(), w, h), w, 0);
+    g.fillStyle = '#000'; g.font = '22px sans-serif'; lines.forEach((t, i) => g.fillText(t, 12, h + 34 + i * 30));
+    $('reportImg').src = c.toDataURL('image/jpeg', 0.92); $('reportBox').showModal();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !source || source.kind !== 'camera') return;
+    video.play().catch(() => {});
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {});
+  });
+
+  // ---------- knoppen ----------
+  const inMenu = f => () => { $('menu').close(); f(); };
+  $('menuOpen').onclick = () => $('menu').showModal();
+  $('menuClose').onclick = () => $('menu').close();
+  $('tabMap').onclick = () => { tab = 'map'; render(); };
+  $('tabCam').onclick = () => { tab = 'cam'; render(); };
+  $('auto').onchange = e => setAuto(e.target.checked);
+  $('calAuto').onchange = e => setAuto(e.target.checked);
+  $('report').onclick = inMenu(report);
+  $('reportClose').onclick = () => $('reportBox').close();
+  $('form').onsubmit = e => e.preventDefault();
+  $('useCamera').onclick = useCamera;
+  $('useVideo').onclick = () => $('file').click();
+  $('file').onchange = e => { if (e.target.files[0]) useFile(e.target.files[0]); e.target.value = ''; };
+  $('useDemo').onclick = useDemo;
+  $('useNone').onclick = () => { stopSource(); game = game || newGame(); show('play'); render(); say('Tik op + om een dart in te voeren.'); };
+  $('calOk').onclick = start;
+  $('calBack').onclick = () => { if (game) return start(); stopSource(); show('setup'); };
+  $('pickMiss').onclick = () => commit({ n: 0, m: 0 });
+  $('pickCancel').onclick = () => $('picker').close();
+  $('undo').onclick = () => { game.undo(); say(''); render(); };
+  $('next').onclick = () => { if (!nextTurn()) game = newGame(); say(''); render(); };
+  $('wonNew').onclick = () => { $('won').close(); $('next').click(); };
+  $('wonFix').onclick = () => $('won').close();
+  $('empty').onclick = $('emptyNow').onclick = inMenu(() => { rebuild(); if (game.turn.darts.length) nextTurn(); say('Oké, dit is het lege bord.'); render(); });
+  $('recal').onclick = inMenu(() => { if (source.kind === 'file') video.pause(); detector = null; calibrate(true); });
+  $('quit').onclick = inMenu(() => { stopSource(); game = null; offerResume(); show('setup'); });
+  $('calFind').onclick = () => { manual = locked = known = false; turned = tries = zooms = 0; steady = null; eye.own = false; source.ownZoom = false; };
+  $('calTurn').onclick = () => { turned = (turned + 1) % 10; steady = null; known = false; turnBoard(); };
+  $('eyeIn').onclick = () => zoomEye(1.5); $('eyeOut').onclick = () => zoomEye(1 / 1.5); $('eyeFit').onclick = () => { eye.own = false; };
+  $('nearIn').onclick = () => zoomNear(1.5); $('nearOut').onclick = () => zoomNear(1 / 1.5);
+  // ---------- geluid ----------
+  document.addEventListener('click', () => { Sound.unlock(); if ($('speak').checked) Sound.load(); }, true);
+  $('speak').onchange = e => { speak = e.target.checked; if (speak && Sound.load()) Sound.load().then(() => Sound.call(['180'])); };
+  $('thud').onchange = e => { thud = e.target.checked; if (thud) setTimeout(() => Sound.land({ n: 20, m: 3 }), 60); };
+  // ---------- als app op het beginscherm ----------
+  if ('serviceWorker' in navigator && self === top) navigator.serviceWorker.register('sw.js').catch(() => { /* kan hier niet, de app werkt gewoon door */ });
+  const asApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  let offer = null;
+  $('install').hidden = asApp || self !== top || !/iPhone|iPad/.test(navigator.userAgent);
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; $('install').hidden = false; });
+  addEventListener('appinstalled', () => { $('install').hidden = true; });
+  $('install').onclick = () => { if (offer) { offer.prompt(); offer = null; $('install').hidden = true; } else $('installBox').showModal(); };
+  $('installClose').onclick = () => $('installBox').close();
+  // Keuzes onthouden.
+  function keepForm() { const f = $('form').elements; try { localStorage.setItem('trebleye-keuzes', JSON.stringify({ start: f.start.value, p1: f.p1.value, p2: f.p2.value, auto: f.auto.checked, double: f.double.checked, caller: f.speak.checked, thud: f.thud.checked })); } catch (e) { /* geen opslag */ } }
+  try {
+    const k = JSON.parse(localStorage.getItem('trebleye-keuzes')), f = $('form').elements;
+    if (k) { f.start.value = k.start; f.p1.value = k.p1; f.p2.value = k.p2; for (const c of ['auto', 'double']) f[c].checked = k[c]; f.speak.checked = k.caller !== false; f.thud.checked = k.thud !== false; }
+  } catch (e) { /* geen opslag */ }
+  $('calAuto').checked = $('auto').checked;
+  function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && s.turns.some(t => t.darts.length)); return s; }
+  $('resume').onclick = () => { game = Object.assign(new Game(), offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; $('resume').hidden = true; setupMsg('Partij geladen. Kies nu je beeld.'); };
+  const mine = Mine({ $, el, show, drawHeat, named: name => { if (/^(Speler 1)?$/.test($('p1').value.trim())) $('p1').value = name; } });
+  offerResume(); drawBoards(true);
+  if (document.fonts) document.fonts.load('600 30px Archivo').then(() => drawBoards(false)).catch(() => {});
+})();
