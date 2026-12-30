@@ -9,7 +9,7 @@
   const work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  function show(id) { for (const v of ['setup', 'calibrate', 'play', 'stats', 'friends', 'create']) $(v).hidden = v !== id; scrollTo(0, 0); }
+  function show(id) { if (id === 'setup' && $('setup').hidden) requestAnimationFrame(() => intro()); for (const v of ['setup', 'calibrate', 'play', 'stats', 'friends', 'create']) $(v).hidden = v !== id; scrollTo(0, 0); }
   function say(text, warn) { $('status').textContent = text; $('status').classList.toggle('warn', !!warn); }
   function setupMsg(text) { $('setupMsg').textContent = text; $('setupMsg').classList.add('warn'); $('frMsg').textContent = text; $('frMsg').classList.add('warn'); }
 
@@ -265,16 +265,16 @@
     if (H && (locked || pointsOn())) grid(cctx, H, u);
     // Punten alleen tonen als je ze nodig hebt.
     if (pointsOn() && (manual || tries >= 8 || !isAuto())) points.forEach(([x, y], i) => {
-      cctx.beginPath(); cctx.arc(x, y, 13 * u, 0, 7); cctx.lineWidth = 3 * u; cctx.strokeStyle = '#e8d6ab'; cctx.stroke();
+      cctx.beginPath(); cctx.arc(x, y, 13 * u, 0, 7); cctx.lineWidth = 3 * u; cctx.strokeStyle = '#ffd21f'; cctx.stroke();
       cctx.font = `bold ${15 * u}px sans-serif`; cctx.textAlign = 'center';
       const ty = y + (i === 2 ? 28 : -26) * u;
-      cctx.lineWidth = 4 * u; cctx.strokeStyle = '#000'; cctx.strokeText(Board.CAL[i].label, x, ty); cctx.fillStyle = '#e8d6ab'; cctx.fillText(Board.CAL[i].label, x, ty);
+      cctx.lineWidth = 4 * u; cctx.strokeStyle = '#000'; cctx.strokeText(Board.CAL[i].label, x, ty); cctx.fillStyle = '#ffd21f'; cctx.fillText(Board.CAL[i].label, x, ty);
     });
     if (drag >= 0) { // vergrootglas
       const [x, y] = points[drag], r = 62 * u, z = 3, [l, t] = toSource([0, 0]), [rr] = toSource([cal.width, 0]), lx = x > eye.x ? l + r + 8 * u : rr - r - 8 * u, ly = t + r + 8 * u;
       cctx.save(); cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7); cctx.clip(); cctx.fillStyle = '#000'; cctx.fillRect(lx - r, ly - r, 2 * r, 2 * r);
       cctx.drawImage(source.el, lx - x * z, ly - y * z, source.w * z, source.h * z); cctx.restore();
-      cctx.lineWidth = 2 * u; cctx.strokeStyle = '#e8d6ab'; cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7);
+      cctx.lineWidth = 2 * u; cctx.strokeStyle = '#ffd21f'; cctx.beginPath(); cctx.arc(lx, ly, r, 0, 7);
       cctx.moveTo(lx - 14 * u, ly); cctx.lineTo(lx + 14 * u, ly); cctx.moveTo(lx, ly - 14 * u); cctx.lineTo(lx, ly + 14 * u); cctx.stroke();
     }
   }
@@ -485,7 +485,7 @@
     return Object.assign(g, k.legs[key], { me: duel.me, kept: game && game.id === k.legs[key].id ? game.kept : false });
   }
   function beginDuel(match) {
-    const f = $('form').elements; keepForm(); speak = f.speak.checked; thud = f.thud.checked; samples = []; wasLeft = []; theirPic = false;
+    const f = $('form').elements; keepForm(); speak = f.speak.checked; thud = f.thud.checked; samples = []; wasLeft = []; theirPic = false; look = 'cam';
     const d = duel = new Online.Duel({ store: mine.store, match, changed: g => { if (duel === d) theirs(g); }, peer: () => { if (duel === d) peerText(); }, image: b => { if (duel === d) picture(b); }, over: () => { if (duel === d) { d.gone = true; peerText(); } } });
     game = null; game = dress(d.game); return d;
   }
@@ -534,8 +534,11 @@
       const img = await createImageBitmap(blob); if (duel !== d || d.pic !== now || myTurn()) return img.close();
       const c = $('friend'); if (c.width !== img.width || c.height !== img.height) { c.width = img.width; c.height = img.height; } c.getContext('2d').drawImage(img, 0, 0); img.close();
       if (!theirPic) { theirPic = true; $('friendNote').textContent = ''; }
+      if ($('won').open && !$('wonLive').hidden) wonPic();
     } catch (e) { /* kapot plaatje */ }
   }
+  // Eindscherm als de ander uitgooit: zijn eigen bord, live.
+  function wonPic() { const f = $('friend'), c = $('wonLive'); c.width = f.width; c.height = f.height; c.getContext('2d').drawImage(f, 0, 0); }
   function peerText() {
     const p = $('peer'); p.hidden = !duel; if (!duel) return;
     const t = duel.gone ? `${duel.other} is gestopt.` : !duel.line.up ? 'Even geen verbinding. Ik probeer het opnieuw.' : duel.near ? `Verbonden met ${duel.other}` : `${duel.other} is even weg. Je partij blijft bewaard.`;
@@ -563,7 +566,7 @@
     $('wonNext').textContent = nextText(at);
     drawHeat('heat', game.turns.filter(t => t.p === (game.bot ? 0 : s.winner)).flatMap(t => t.darts));
     $('wonFix').hidden = !!duel && !myTurn();
-    if (!$('won').open) { $('won').showModal(); if (myTurn()) confetti($('won'), 170); }
+    if (!$('won').open) { $('won').showModal(); const live = watching(); $('wonLive').hidden = !live; $('wonShot').hidden = live; if (live) wonPic(); else close(last, game.turn.darts, 5200, .45); if (myTurn()) confetti($('won'), 220); }
   }
   // ---------- training ----------
   const record = () => Training.best(game.mode, mine.store.trainings(game.mode).map(r => r.game).filter(r => r.id !== game.id));
@@ -579,7 +582,7 @@
     }[game.mode]());
     drawHeat('heat', all); $('wonFix').hidden = false; $('wonPeer').textContent = '';
     $('wonNew').hidden = $('wonSetup').hidden = false; $('wonNext').hidden = $('wonStop').hidden = true;
-    if (!$('won').open) { $('won').showModal(); if (better) confetti($('won'), 170); }
+    if (!$('won').open) { $('won').showModal(); $('wonLive').hidden = true; $('wonShot').hidden = false; close(last, game.turn.darts, 5200, .45); if (better) confetti($('won'), 220); }
   }
   // Scorekaart tijdens een training.
   function faceTraining(s) {
@@ -696,8 +699,10 @@
   function countTo(b, from, to) { animate(450, t => { b.textContent = Math.round(from + (to - from) * (1 - (1 - t) ** 3)); return b.isConnected || t === 0; }); }
   // Grote uitroep over het bord; vanaf 100 over het hele scherm.
   let callTimer = 0;
+  // Kijk je mee op de camera van je tegenstander, dan blijft die in beeld: geen 3D of vol scherm eroverheen.
+  const watching = () => !myTurn() && !!duel && duel.theirCam && duel.near && !duel.gone && look === 'cam';
   function shout(s) {
-    const c = $('call'), sum = s.turn.sum; if (s.winner !== null) return;
+    const c = $('call'), sum = s.turn.sum, live = watching(); if (s.winner !== null) return; $(live ? 'friendView' : 'arena').append(c);
     if (game.kind) {
       c.replaceChildren(el('b', '', sum || 'Mis'), ...(sum ? [el('span', '', (sum === 1 ? 'mark' : 'marks') + (s.turn.points ? `, ${s.turn.points} punten` : ''))] : []));
       c.className = ''; void c.offsetWidth; c.className = !sum ? 'go bust' : sum >= 7 ? 'go ton' : 'go';
@@ -708,15 +713,16 @@
       c.className = ''; void c.offsetWidth; c.className = good ? 'go' : 'go bust';
       clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, 1500); return;
     }
-    c.replaceChildren(el('b', '', s.turn.bust ? 'Dood' : sum), ...(sum === 180 && !s.turn.bust ? [el('span', '', 'Maximum')] : []));
+    const big = sum >= 100 && !s.turn.bust && !live, darts = s.turn.p === game.turn.p ? game.turn.darts : (game.turns[game.turns.length - 2] || game.turn).darts; c.replaceChildren(...(big ? [$('shot')] : []), el('b', '', s.turn.bust ? 'Dood' : sum), ...(sum === 180 && !s.turn.bust ? [el('span', '', 'Maximum')] : []));
     c.className = ''; void c.offsetWidth; c.className = s.turn.bust ? 'go bust' : sum === 180 ? 'go ton max' : sum >= 100 ? 'go ton' : 'go';
-    clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; }, sum >= 100 ? 2300 : 1500);
+    if (big) { shot.clear(); close(shot, darts, sum === 180 ? 3100 : 2300, .3); if (sum === 180) setTimeout(() => confetti(c, 220), 500); } else if (s.turn.bust && !live) field.jolt(1);
+    clearTimeout(callTimer); callTimer = setTimeout(() => { c.className = ''; shot.stop(); $('shotHome').append($('shot')); }, sum === 180 ? 3200 : big ? 2400 : 1500);
   }
   // Snippers in de kleuren van het bord.
   function confetti(home, count) {
     if (calm.matches) return;
     const c = $('fx'), g = c.getContext('2d'); home.append(c); c.hidden = false; c.width = innerWidth; c.height = innerHeight;
-    const run = c.run = {}, bits = Array.from({ length: count }, () => { const a = Math.random() * 6.283, v = 5 + Math.random() * 13; return { x: c.width / 2, y: c.height * .42, vx: Math.cos(a) * v * .8, vy: Math.sin(a) * v - 6, w: 5 + Math.random() * 7, a, s: Math.random() * .3 - .15, col: ['#c42a2e', '#f4ecda', '#e8d6ab'][Math.random() * 4 | 0] }; });
+    const run = c.run = {}, bits = Array.from({ length: count }, () => { const a = Math.random() * 6.283, v = 5 + Math.random() * 13; return { x: c.width / 2, y: c.height * .42, vx: Math.cos(a) * v * .8, vy: Math.sin(a) * v - 6, w: 5 + Math.random() * 7, a, s: Math.random() * .3 - .15, col: ['#ffd21f', '#ffffff', '#ef2b2d', '#12b76a'][Math.random() * 4 | 0] }; });
     let last = performance.now();
     animate(2600, t => {
       if (c.run !== run) return false;
@@ -784,22 +790,36 @@
     $('map').hidden = view !== 'map'; $('camView').hidden = away || view === 'map'; $('friendView').hidden = !away || view === 'map';
     if (away && duel && !theirPic) { const c = $('friend'); c.getContext('2d').clearRect(0, 0, c.width, c.height); $('friendNote').textContent = `Het beeld van ${duel.other} komt eraan.`; }
     $('tabMap').setAttribute('aria-pressed', view === 'map'); $('tabCam').setAttribute('aria-pressed', view !== 'map');
-    if (landed && view === 'map') animate(520, t => { if (game && shown === game.turn.darts.length) drawMap(t); else return false; }); else drawMap();
+    drawMap(landed && view === 'map');
     if (landed) { const e = $('eye'); e.classList.remove('blink'); void e.getBoundingClientRect(); e.classList.add('blink'); }
   }
   let aim = null;
   const dim = document.createElement('canvas'); dim.width = dim.height = 900;
-  const poster = document.createElement('canvas'); poster.width = poster.height = 1700;
-  // Dart op zijn plek; f = 1 is nog onderweg, 0 is geland.
-  function fly(g, size, x, y, dx, dy, f) { g.globalAlpha = 1 - f; Draw.dart(g, size, 226, x + dx * f * 1.6, y + dy * f * 1.6, dx * (1 + f * .5), dy * (1 + f * .5)); g.globalAlpha = 1; }
-  const slow = t => Math.max(0, 1 - Math.min(1, t)) ** 2;
-  function drawHero(t) {
-    const g = $('hero').getContext('2d'); g.clearRect(0, 0, 1700, 1700); g.drawImage(poster, 0, 0);
-    [[-9, -101, -62, 92], [2, -104, 4, 112], [11, -100, 70, 84]].forEach((d, i) => { const p = t * 4.2 - i * 1.3 - .3; if (p > 0) fly(g, 1700, ...d, slow(p)); });
+  // ---------- podium: het bord in 3D ----------
+  const rgbOf = d => ({ n: d.n, m: d.m });
+  const home = Podium.make($('hero'), { cam: { yaw: -.3, pitch: -.2, dist: 900, at: [0, 0, 0], get shift() { return innerWidth < 820 ? [0, -.22] : [0, 0]; } }, drag: 'pan-y', punch: false, onland: d => { if (home.live && $('thud').checked) Sound.land(rgbOf(d)); },
+    // Tik op het bord en je gooit er een dart in.
+    ontap(x, y) { if (Math.hypot(x, y) > 222) return; if (home.count >= 3) { home.clear(); tapped = 0; } home.live = true; const d = Board.scoreAt(x, y); home.throw({ x, y, n: d.n, m: d.m }); tapped += d.n * d.m || 0; const s = $('heroSay'); setTimeout(() => { s.replaceChildren(el('b', '', tapped), el('span', '', Board.label(d))); s.className = ''; void s.offsetWidth; s.className = 'go'; }, 300); },
+    flat() { const c = $('hero'), g = c.getContext('2d'), n = Math.min(c.width, c.height); g.clearRect(0, 0, c.width, c.height); g.drawImage(clear, (c.width - n) / 2, (c.height - n) / 2, n, n); } });
+  let tapped = 0;
+  function intro() {
+    home.clear(); home.live = false; tapped = 0;
+    home.fly(t => { const f = 1 - Math.min(1, t / 2.2), e = f * f * f; return { yaw: -.3 - .85 * e, pitch: -.2 - .22 * e, dist: 900 - 360 * e, at: [0, 60 * e, 0] }; }, 2400);
+    [[-8, -101], [2, -104], [11, -100]].forEach(([x, y], i) => home.throw({ x, y, n: 20, m: 3 }, 500 + i * 420));
+  }
+  const field = Podium.make($('map'), { cam: { yaw: -.07, pitch: -.13, dist: 980 }, size: 1000, drag: 'pan-y', flat: () => flatMap() });
+  // Slow motion van de beurt: de camera draait langs de darts.
+  const shot = Podium.make($('shot'), { cam: { yaw: 0, pitch: -.1, dist: 500 }, punch: false, flat() { const c = $('shot'); c.getContext('2d').clearRect(0, 0, c.width, c.height); } });
+  const last = Podium.make($('wonShot'), { cam: { yaw: 0, pitch: -.1, dist: 500 }, drag: 'pan-y', punch: false, flat() { const c = $('wonShot'); c.getContext('2d').clearRect(0, 0, c.width, c.height); } });
+  function close(stage, darts, ms, end) {
+    const list = spots(darts).map((p, i) => p && { ...rgbOf(darts[i]), x: p[0], y: p[1], who: game.turn.p % 2 }).filter(Boolean); if (!list.length) return;
+    const mid = [0, 1].map(k => list.reduce((n, d) => n + d[k ? 'y' : 'x'], 0) / list.length), wide = Math.max(...list.map(d => Math.hypot(d.x - mid[0], d.y - mid[1])));
+    stage.stop(); stage.set(list, null); const side = mid[0] > 0 ? -1 : 1, near = 330 + wide * 2.6;
+    stage.fly(t => { const q = Math.min(1, t / (ms / 1000)), e = 1 - (1 - q) ** 3; return { yaw: side * (1.05 - (1.05 + end) * e), pitch: -.42 + .24 * e, dist: near * (1.25 - .25 * e), at: [mid[0], -mid[1] + 14, 24] }; }, ms + 60);
+    setTimeout(() => list.forEach(d => stage.burst(d, 40, 1.1)), 260); stage.wake(1200);
   }
   const clear = document.createElement('canvas'); clear.width = clear.height = 900;
   function paintBoards() {
-    Draw.board(poster.getContext('2d'), 1700, 226);
     // Het bord ligt iets in de schaduw, zodat geraakte vakken en de warmtekaart eruit springen.
     for (const [c, mid, edge] of [[dim, .06, .34], [clear, .3, .3]]) {
       const g = c.getContext('2d'); Draw.board(g, 900, 226);
@@ -807,13 +827,22 @@
       g.globalCompositeOperation = 'source-atop'; g.fillStyle = light; g.fillRect(0, 0, 900, 900); g.globalCompositeOperation = 'source-over'; Draw.lines(g, 900, 226);
     }
   }
-  function drawBoards(first) { paintBoards(); if (first) animate(1300, drawHero); else redraw(); }
-  function redraw() { drawHero(1); if (game) drawMap(); for (const id in heats) if ($(id).offsetParent) drawHeat(id, heats[id]); }
+  function drawBoards(first) { paintBoards(); if (first) intro(); else redraw(); }
+  function redraw() { Bord3D.font++; home.wake(); if (game) drawMap(); for (const id in heats) if ($(id).offsetParent) drawHeat(id, heats[id]); }
   const LIT = d => d.n === 25 || d.m === 3 ? '#ff4148' : d.m === 2 ? '#22c07c' : '#fff3d0';
-  function drawMap(t = 1) {
-    const g = $('map').getContext('2d'), k = 450 / 226, darts = game.turn.darts, land = Math.min(1, t / .45); ensure();
-    g.clearRect(0, 0, 900, 900); g.drawImage(dim, 0, 0);
-    const at = darts.map(d => { const own = d.x != null && Board.label(Board.scoreAt(d.x, d.y)) === Board.label(d); return own ? [d.x, d.y] : Draw.spot(d.n, d.m) || (d.x != null ? [d.x, d.y] : null); });
+  // Waar elke dart zit; een verbeterde dart gaat naar het midden van zijn vak.
+  const spots = darts => darts.map(d => { const own = d.x != null && Board.label(Board.scoreAt(d.x, d.y)) === Board.label(d); return own ? [d.x, d.y] : Draw.spot(d.n, d.m) || (d.x != null ? [d.x, d.y] : null); });
+  function drawMap(landed) {
+    const darts = game.turn.darts, at = spots(darts), list = darts.map((d, i) => at[i] && { n: d.n, m: d.m, x: at[i][0], y: at[i][1], who: game.turn.p % 2 }), goal = aim && darts.length < 3 ? aim : null, fresh = landed && list[list.length - 1];
+    field.set(list.slice(0, fresh ? -1 : undefined).filter(Boolean), goal); if (fresh) field.throw(fresh);
+  }
+  // Zonder 3D: het platte bord.
+  function fly(g, size, x, y, dx, dy) { Draw.dart(g, size, 226, x, y, dx, dy); }
+  function flatMap(t = 1) {
+    if (!game) return;
+    const g = $('map').getContext('2d'); g.setTransform(.8333, 0, 0, .8333, 125, 125); const k = 450 / 226, darts = game.turn.darts, land = Math.min(1, t / .45); ensure();
+    g.clearRect(-150, -150, 1200, 1200); g.drawImage(dim, 0, 0);
+    const at = spots(darts);
     const glow = (d, spot, alpha) => { g.save(); g.globalAlpha = alpha; g.shadowColor = LIT(d); g.shadowBlur = 34; Draw.segment(g, 900, 226, d.n, d.m, LIT(d), spot && Math.hypot(...spot)); g.restore(); };
     darts.forEach((d, i) => glow(d, at[i], i === darts.length - 1 ? (land < 1 ? 0 : .8 + .2 * (1 - t)) : .62));
     // Uitgooien: hier moet de volgende dart heen.
@@ -827,14 +856,14 @@
       if (!p) return;
       const last = i === darts.length - 1, a = -.32 + i * .32, dx = Math.sin(a) * 78, dy = Math.min(Math.cos(a) * 78, 206 - p[1]);
       if (last && land === 1 && t < 1) { const q = (t - .45) / .55; g.lineWidth = 9 * (1 - q); g.strokeStyle = LIT(darts[i]); g.globalAlpha = 1 - q; g.beginPath(); g.arc(450 + p[0] * k, 450 + p[1] * k, 16 + 130 * q, 0, 7); g.stroke(); g.globalAlpha = 1; }
-      fly(g, 900, p[0], p[1], dx, dy, last ? slow(land) : 0);
+      fly(g, 900, p[0], p[1], dx, dy);
     });
   }
   // iPhones gooien verborgen tekeningen soms weg als de app op de achtergrond staat. Dan tekenen we ze opnieuw.
   let checked = 0;
   function ensure(force) {
     if (!force && performance.now() - checked < 1500) return; checked = performance.now();
-    if ([dim, clear, poster].some(c => c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 0)) paintBoards();
+    if ([dim, clear].some(c => c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 0)) paintBoards();
   }
   // Warmtekaart van alle darts van een speler. Het bord blijft zichtbaar: de draad en cijfers liggen er weer overheen.
   const heats = {}, RAMP = [[0, 120, 16, 24], [.35, 214, 40, 44], [.65, 255, 138, 40], [1, 255, 240, 170]];
@@ -852,7 +881,7 @@
       img.data.set([a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, 225 * Math.min(1, (f - .16) * 2.2)], i * 4);
     });
     q.putImageData(img, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, S, S); Draw.lines(g, S, mm);
-    if (at.length <= 120) for (const p of at) { g.beginPath(); g.arc(S / 2 + p[0] * S / 2 / mm, S / 2 + p[1] * S / 2 / mm, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#0d261e'; g.stroke(); }
+    if (at.length <= 120) for (const p of at) { g.beginPath(); g.arc(S / 2 + p[0] * S / 2 / mm, S / 2 + p[1] * S / 2 / mm, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#0b1450'; g.stroke(); }
   }
 
   // ---------- met de hand invoeren of verbeteren ----------
@@ -1026,5 +1055,5 @@
   const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value || 501, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
   addEventListener('pagehide', () => { if (duel) { duel.line.send('bye', {}); if (duel.saving) duel.flush(); } });
   formatText(); offerResume(); drawBoards(true);
-  if (document.fonts) document.fonts.load('600 30px "Sofia Sans Extra Condensed"').then(() => drawBoards(false)).catch(() => {});
+  if (document.fonts) Promise.all([document.fonts.load('800 extra-condensed 30px Archivo'), document.fonts.ready]).then(() => drawBoards(false)).catch(() => {});
 })();

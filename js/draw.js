@@ -1,6 +1,6 @@
 // Tekent het dartbord: groot op het beginscherm en als kaart tijdens het spel.
 (function (root) {
-  const RED = '#b9282c', GREEN = '#12704a', SISAL = '#dfcb9d', BLACK = '#1b1b19';
+  const RED = '#c9201f', GREEN = '#0b7a47', SISAL = '#e2cb98', BLACK = '#1b1b19';
   function board(g, size, reach) { // reach: hoeveel mm van midden tot rand in beeld is
     const { R, ORDER } = Board, k = size / 2 / reach, c = size / 2, TAU = Math.PI * 2;
     const disc = (r, col) => { g.beginPath(); g.arc(c, c, r * k, 0, TAU); g.fillStyle = col; g.fill(); };
@@ -32,7 +32,7 @@
     };
     g.save(); g.translate(.8 * k, k); g.strokeStyle = 'rgb(0 0 0 / .45)'; g.lineWidth = 1.2 * k; net(); g.restore();
     g.strokeStyle = wire; g.lineWidth = Math.max(1, .95 * k); net();
-    g.fillStyle = '#efe9da'; g.font = `600 ${35 * k}px "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#efe9da'; g.font = `800 extra-condensed ${35 * k}px Archivo, "Arial Narrow", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     ORDER.forEach((n, i) => { const a = i * Math.PI / 10; g.fillText(n, c + 195 * k * Math.sin(a), c - 195 * k * Math.cos(a) + k); });
   }
   // Eén vak inkleuren. at: afstand tot het midden, om bij een enkel het binnen- of buitenvak te kiezen.
