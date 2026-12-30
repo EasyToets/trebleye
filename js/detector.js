@@ -86,8 +86,9 @@
         }
         if (this.removing) return this.pulling(px, left);
         if (diff.count >= this.minArea && diff.count < total * 0.25) {
-          let back = 0, all = 0;
-          for (let i = 0; i < total; i++) if (diff.mask[i]) { all++; if (!left.mask[i] && !left.shade[i]) back++; }
+          let back = 0, all = 0; const was = this.known ? this.crowd(this.known, 4) : null;
+          // Alleen duidelijke verschillen op een plek waar een dart zat: de glans op de cijferring verandert de hele tijd een beetje.
+          for (let i = 0; i < total; i++) if (diff.mask[i] && diff.level[i] >= this.strong) { all++; if (!left.mask[i] && !left.shade[i] && was && was[i]) back++; }
           if (back > all * 0.5) { this.removing = true; return { type: 'removing' }; }
         }
       }
@@ -320,7 +321,8 @@
       if (!b || b.size < 1.2 * this.minArea || Math.hypot(b.x - tip.x, b.y - tip.y) < 12 * mm) return null;
       // Alleen als het net zo'n brede flight heeft als de eerste: een los stuk schacht of schaduw is geen dart.
       const near = this.crowd(diff.mask, Math.max(2, Math.round(7 * mm))), full = q => { let n = 0; const R = Math.round(5 * mm); for (let y = Math.max(0, Math.round(q.y) - R); y <= Math.min(h - 1, q.y + R); y++) for (let x = Math.max(0, Math.round(q.x) - R); x <= Math.min(w - 1, q.x + R); x++) n = Math.max(n, near[y * w + x]); return n; };
-      if (b.size < 0.5 * tip.size || full(b.hub) < 0.75 * full(tip.hub) || Math.hypot(b.hub.x - tip.hub.x, b.hub.y - tip.hub.y) < 30 * mm) return null;
+      const cut = b.hub.y < 16 * mm; // flight steekt boven uit beeld: dan zien we er maar een stuk van
+      if ((!cut && b.size < 0.5 * tip.size) || (!cut && full(b.hub) < 0.75 * full(tip.hub)) || Math.hypot(b.hub.x - tip.hub.x, b.hub.y - tip.hub.y) < 30 * mm) return null;
       const out = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = away(x, y, b.hub, b); if (d < 60 * mm && d < away(x, y, tip.hub, tip)) out[y * w + x] = 1; }
       return out;
