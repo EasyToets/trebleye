@@ -6,8 +6,8 @@
 
   class Sim {
     // side/up: hoek van de camera opzij en omhoog in graden; dist in mm
-    constructor({ w = 960, h = 720, side = 35, up = 15, dist = 700, focal = 0.8, shadow = 0.65, roll = 0, real = false } = {}) {
-      Object.assign(this, { w, h, shadow, real });
+    constructor({ w = 960, h = 720, side = 35, up = 15, dist = 700, focal = 0.8, shadow = 0.65, roll = 0, real = false, lamp = [.45, .6] } = {}) {
+      Object.assign(this, { w, h, shadow, real, lamp });
       const a = side * Math.PI / 180, b = up * Math.PI / 180;
       const cam = [dist * Math.sin(a) * Math.cos(b), -dist * Math.sin(b), dist * Math.cos(a) * Math.cos(b)]; // z = uit het bord
       const f = cam.map(v => -v / dist);
@@ -74,7 +74,7 @@
       };
       const shade = new Uint8Array(w * h);
       for (let t = 0; t < 150; t += .5) {
-        const p = at(t), q = this.project(p[0] + p[2] * .45, p[1] + p[2] * .6, 0);
+        const p = at(t), q = this.project(p[0] + p[2] * this.lamp[0], p[1] + p[2] * this.lamp[1], 0);
         disc(q[0], q[1], Math.max(.7, (t > 118 ? 14 : t > 28 ? 3.4 : 1.2) * q[2]), i => { shade[i] = 1; });
       }
       shade.forEach((s, i) => { if (s) for (let c = 0; c < 3; c++) px[i * 4 + c] *= this.shadow; });

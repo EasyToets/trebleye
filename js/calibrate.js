@@ -239,15 +239,33 @@
   }
   const corners = H => Board.CAL.map(p => Board.apply(H, p.x, p.y));
 
+  // Waar staat de camera? side: graden naar rechts (min = links), up: graden erboven (min = eronder), dist: mm.
+  function place(H, w, h, zoom = 1, f = Board.guessFocal(w, h) * zoom) {
+    const col = j => [(H[j] - w / 2 * H[6 + j]) / f, (H[3 + j] - h / 2 * H[6 + j]) / f, H[6 + j]];
+    let a = col(0), b = col(1), t = col(2), k = 2 / (Math.hypot(...a) + Math.hypot(...b)); if (t[2] < 0) k = -k;
+    [a, b, t] = [a, b, t].map(v => v.map(q => q * k));
+    const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = v => -(v[0] * t[0] + v[1] * t[1] + v[2] * t[2]), x = dot(a), y = dot(b), z = Math.abs(dot(n));
+    const deg = 180 / Math.PI; return { side: Math.atan2(x, z) * deg, up: Math.atan2(-y, Math.hypot(x, z)) * deg, dist: Math.hypot(x, y, z) };
+  }
+
+  // Is dit een goede hoek, en zo niet: wat kun je het best doen? Uit een proef met 45 standen (oefenen/hoek.js): schuin van
+  // opzij gaat het best, recht ervoor zitten de flights voor de punten en voorbij 50 graden wordt alles te plat.
+  const ANGLE = { from: 22, to: 48, best: 30, low: -20, high: 38 };
+  function angle(H, w, h, zoom = 1) {
+    const p = place(H, w, h, zoom), s = Math.abs(p.side), way = p.side < 0 ? -1 : 1, sin = v => Math.sin(v * Math.PI / 180), cm = v => { const q = Math.max(5, Math.round(Math.abs(v) / 50) * 5); return q > 95 ? 'een meter' : q + ' cm'; };
+    const move = p.dist * (sin(ANGLE.best) - sin(s)); let text = '';
+    if (s < ANGLE.from && p.up < 28) text = `Zet de telefoon ongeveer ${cm(move)} verder naar ${way < 0 ? 'links' : 'rechts'}. Nu zitten de flights voor de punten.`;
+    else if (s > ANGLE.to) text = `Zet de telefoon ongeveer ${cm(move)} meer naar het midden. Dit is te schuin.`;
+    else if (p.up > ANGLE.high) text = `Zet de telefoon ongeveer ${cm(p.dist * (sin(p.up) - sin(15)))} lager.`;
+    else if (p.up < ANGLE.low) text = `Zet de telefoon ongeveer ${cm(p.dist * (sin(p.up) - sin(0)))} hoger.`;
+    return { ...p, good: !text, text: text || 'Goede hoek. De punten zijn zo het best te zien.' };
+  }
+
   // Tips over de opstelling, zodat je niet hoeft te gokken.
-  function advice(H, w, h, zoom = 1) {
-    const project = Board.pose(H, w / 2, h / 2, Board.guessFocal(w, h) * zoom), a = project(0, 0, 0), b = project(0, 0, 100);
+  function advice(H, w, h, more) {
     const c = corners(H), size = Math.max(Math.hypot(c[0][0] - c[2][0], c[0][1] - c[2][1]), Math.hypot(c[1][0] - c[3][0], c[1][1] - c[3][1]));
-    const lean = Math.hypot(b[0] - a[0], b[1] - a[1]) / (size / 340 * 100);
     const tips = [];
-    if (size < Math.min(420, Math.min(w, h) * 0.45)) tips.push('Zet de camera dichterbij: het bord is klein in beeld.');
-    if (lean < 0.3) tips.push('Zet de camera schuiner: nu zitten de flights voor de punten.');
-    if (lean > 1.6) tips.push('Zet de camera wat rechter voor het bord: dit is erg schuin.');
+    if (size < Math.min(w, h) * 0.55 && !more) tips.push('Zet de telefoon dichterbij: het bord is klein in beeld.');
     if (c.some(p => p[0] < 4 || p[1] < 4 || p[0] > w - 4 || p[1] > h - 4)) tips.push('Zorg dat het hele bord in beeld is.');
     return tips;
   }
@@ -267,6 +285,6 @@
     return tips;
   }
 
-  const api = { light, find, refine, turn, corners, advice };
+  const api = { light, find, refine, turn, corners, advice, place, angle, ANGLE };
   if (typeof module !== 'undefined') module.exports = api; else root.Calibrate = api;
 })(this);

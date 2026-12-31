@@ -1,6 +1,6 @@
 // Vindt nieuwe darts door het stilstaande beeld te vergelijken met het vorige stilstaande beeld.
 (function (root) {
-  const Board = typeof module !== 'undefined' ? require('./board.js') : root.Board;
+  const Board = typeof module !== 'undefined' ? require('./board.js') : root.Board, Punt = typeof module !== 'undefined' ? (process.env.ZONDER ? null : require('./punt.js')) : root.Punt;
   const STABLE_FRAMES = 4;
 
   // Laagste en hoogste waarde van elke pixel en zijn buren: vangt kleine trillingen van de camera op.
@@ -18,7 +18,7 @@
 
   class Detector {
     constructor(region) {
-      Object.assign(this, { w: region.w, h: region.h, weak: 16, strong: 34, noise: 2, total: new Uint16Array(region.w * region.h * 4), frames: 0, lean: [0, 0], habit: Detector.habit() });
+      Object.assign(this, { w: region.w, h: region.h, weak: 16, strong: 34, noise: 2, total: new Uint16Array(region.w * region.h * 4), frames: 0, lean: [0, 0], habit: Detector.habit(), sun: Punt && new Punt.Sun() });
       this.setBoard(region);
       this.empty = null;
     }
@@ -38,7 +38,7 @@
     }
     // Nieuwe ijking zonder de beelden te vergeten.
     setBoard(region) {
-      this.inv = Board.invert(region.H);
+      this.inv = Board.invert(region.H); this.fwd = region.H;
       this.project = Board.pose(region.H, region.cx, region.cy, region.f);
       const [a, b] = [Board.apply(region.H, -100, 0), Board.apply(region.H, 100, 0)];
       const [c, d] = [Board.apply(region.H, 0, -100), Board.apply(region.H, 0, 100)];
@@ -119,13 +119,15 @@
       }
       this.odd = 0; this.candidate = null;
       // Loopt de lijn dood op een dart die er al zat, dan zit de echte punt daar misschien achter.
-      let touch = 0;
+      let touch = 0; this.edge = 0;
       if (this.known) {
         const R = Math.ceil(8 * this.scale), { w, h } = this;
         touch = 0;
         for (let v = Math.max(0, Math.round(tip.y) - R); v <= Math.min(h - 1, tip.y + R); v++) for (let u = Math.max(0, Math.round(tip.x) - R); u <= Math.min(w - 1, tip.x + R); u++) touch += this.known[v * w + u];
-        if (touch > R * R * 0.12) tip.clear = tip.fair = false;
+        this.edge = R * R * 0.12;
+        if (touch > this.edge) tip.clear = tip.fair = false;
       }
+      if (this.sun && (tip.near === undefined || tip.near > .35) && !touch) this.sun.add(this, diff.shade, x, y, tip.hub);
       if (tip.rows && tip.clear) this.learn(tip.rows, [x - tip.from[0], y - tip.from[1]]);
       this.known = this.known || new Uint8Array(total);
       // Zit er nog een dart in dit verschil (snel gegooid)? Laat die plek dan uit het beeld, dan komt hij hierna aan de beurt.
@@ -141,7 +143,7 @@
       this.darts++;
       // Twijfel alleen als een kleine meetfout een ander vak geeft; bij een minder scherpe meting moet de draad verder weg zijn.
       const hit = Board.scoreAt(x, y);
-      return { type: 'dart', id: this.list.length - 1, x, y, n: hit.n, m: hit.m, sure: tip.clear ? hit.margin > 2.5 : !!tip.fair && hit.margin > 5, far: tip.far || 99, end: tip.end || 0, clear: tip.clear, touch, vague };
+      return { type: 'dart', id: this.list.length - 1, x, y, n: hit.n, m: hit.m, sure: tip.trust === undefined ? (tip.clear ? hit.margin > 2.5 : !!tip.fair && hit.margin > 5) : !vague && touch <= this.edge && tip.trust > .8 && hit.margin > 1, trust: tip.trust, far: tip.far || 99, end: tip.end || 0, clear: tip.clear, touch, vague };
     }
 
     // Darts gaan een voor een uit het bord. Komt er een dart tevoorschijn die verstopt zat, dan tellen we die alsnog.
@@ -328,7 +330,16 @@
       return out;
     }
 
-    findTip(mask, level, shade) {
+    // Laatste stap: het netwerkje kijkt welke plek het best past bij dart, punt en schaduw samen.
+    fine(tip, mask, shade) {
+      if (!Punt) return tip;
+      const got = Punt.find(this, { hub: tip.hub, guess: this.guess, old: Board.apply(this.inv, tip.x, tip.y), clear: tip.clear, mask, shade }); if (!got) return tip;
+      // Zag de gewone meting de dart scherp en wil het netwerkje ergens heel anders heen, dan houden we de gewone meting, met twijfel.
+      const [ox, oy] = Board.apply(this.inv, tip.x, tip.y); if (tip.clear && Math.hypot(got.x - ox, got.y - oy) > 10) return Object.assign(tip, { near: 0, trust: 0 });
+      const [x, y] = Board.apply(this.fwd, got.x, got.y); return Object.assign(tip, { x, y, was: tip.clear, near: got.near, trust: got.sure });
+    }
+
+    findTip(mask, level, shade, raw) {
       const { w, h } = this, seen = new Uint8Array(w * h), stack = [], blobs = [];
       for (let s = 0; s < mask.length; s++) {
         if (!mask[s] || seen[s]) continue;
@@ -349,7 +360,7 @@
       while (blobs.length) {
         const tip = this.aim(blobs, mask, shade);
         if (tip) Object.assign(tip, { hub: this.hub, size: blobs[0].strong });
-        if (!tip || Math.hypot(...Board.apply(this.inv, tip.x, tip.y)) < 225) return tip;
+        if (!tip || Math.hypot(...Board.apply(this.inv, tip.x, tip.y)) < 225) return tip && !raw ? this.fine(tip, mask, shade) : tip;
         blobs.shift();
       }
       return null;
@@ -379,6 +390,7 @@
       const { tx, ty } = this.straight(c), up = Board.apply(this.inv, tx, ty), flat = Board.apply(this.inv, c.x, c.y), mid = Board.apply(this.inv, ...this.project(0, 0, 134)), m = this.habit.m;
       const from = [flat[0] - mid[0], flat[1] - mid[1]], more = [up[0] - from[0], up[1] - from[1]], rows = [[1, 0, more[0]], [0, 1, more[1]]];
       const [gx, gy] = Board.apply(Board.invert(this.inv), from[0] + m[0] + m[2] * more[0], from[1] + m[1] + m[2] * more[1]);
+      this.guess = Board.apply(this.inv, gx, gy);
       const ex = gx - c.x, ey = gy - c.y, el = Math.hypot(ex, ey) || 1, trust = Math.min(1, el / (45 * mm));
 
       // Achter een dart die er al zat mag de lijn onderbroken zijn.

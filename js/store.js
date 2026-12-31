@@ -64,6 +64,11 @@
     }
     leave(id) { this.user = null; this.write(USER, null); if (id) { this.list = this.list.filter(o => o.owner !== id); this.gone = this.gone.filter(g => g.owner !== id); } this.state = ''; this.keep(); }
     async deleteAccount() { const id = this.user.id; await this.call('/rest/v1/rpc/delete_account', { method: 'POST', body: {}, token: await this.token() }); this.leave(id); }
+    // Nieuwe naam: in je account, en meteen op dit toestel.
+    async rename(name) {
+      name = name.slice(0, 16); if (!name) throw new Error('Vul een naam in.'); const u = this.user; await this.call('/auth/v1/user', { method: 'PUT', token: await this.token(), body: { data: { name } } }); if (this.user && this.user.id === u.id) { this.user.name = name; this.write(USER, this.user); this.changed(); }
+      try { const d = await this.call('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: this.user.refresh } }); this.enter(d); } catch (e) { /* de naam komt bij de volgende keer vanzelf mee */ }
+    }
     async token() {
       const u = this.user; if (u.until - Date.now() > 60000) return u.access;
       if (!this.fresh) this.fresh = this.call('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: u.refresh } })

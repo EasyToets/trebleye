@@ -9,7 +9,7 @@
   const work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  function show(id) { if (id === 'setup' && $('setup').hidden) requestAnimationFrame(() => intro()); for (const v of ['setup', 'calibrate', 'play', 'stats', 'friends', 'create']) $(v).hidden = v !== id; scrollTo(0, 0); }
+  function show(id) { if (id === 'setup' && $('setup').hidden) requestAnimationFrame(() => intro()); for (const v of ['setup', 'calibrate', 'play', 'stats', 'friends', 'create', 'profile', 'kit']) $(v).hidden = v !== id; scrollTo(0, 0); }
   function say(text, warn) { $('status').textContent = text; $('status').classList.toggle('warn', !!warn); }
   function setupMsg(text) { $('setupMsg').textContent = text; $('setupMsg').classList.add('warn'); $('frMsg').textContent = text; $('frMsg').classList.add('warn'); }
 
@@ -45,20 +45,21 @@
     $('lens').replaceChildren(...cams.map((d, i) => { const o = el('option', '', d.label || 'Camera ' + (i + 1)); o.value = d.deviceId; return o; }));
     $('lens').value = set.deviceId || ''; $('lensRow').hidden = cams.length < 2;
     $('lens').onchange = () => { lens = $('lens').value; useCamera(); };
-    $('zoomRow').hidden = !can.zoom;
     if (can.zoom) {
       const src = source, base = set.zoom || can.zoom.min, most = Math.min(can.zoom.max, base * 4);
-      Object.assign($('zoom'), { min: can.zoom.min, max: most, step: can.zoom.step || 0.1 }); $('zoom').value = base;
       // zoom: 1 = zoals de camera begon. Het raster schuift alvast mee, daarna stelt follow() het bij.
       src.setZoom = async z => {
         z = Math.max(can.zoom.min / base, Math.min(most / base, z));
         const was = src.zoom; wait = performance.now() + 3000; steady = null;
         await apply({ zoom: z * base });
-        const now = track.getSettings ? track.getSettings().zoom : 0; src.zoom = now ? now / base : z; $('zoom').value = src.zoom * base;
-        if (locked && !known) points = points.map(p => [src.w / 2 + (p[0] - src.w / 2) * src.zoom / was, src.h / 2 + (p[1] - src.h / 2) * src.zoom / was]);
+        const now = track.getSettings ? track.getSettings().zoom : 0; src.zoom = now ? now / base : z;
+        if (locked) points = points.map(p => [src.w / 2 + (p[0] - src.w / 2) * src.zoom / was, src.h / 2 + (p[1] - src.h / 2) * src.zoom / was]);
         misses = 0; wait = performance.now() + 450;
       };
-      $('zoom').oninput = () => { src.ownZoom = true; src.setZoom(+$('zoom').value / base); };
+      // Knijpen gaat sneller dan de lens: er loopt altijd maar één opdracht, met de laatste stand.
+      Object.assign(src, { want: 1, least: can.zoom.min / base, most: most / base, busy: false });
+      src.zoomTo = async z => { src.want = Math.max(src.least, Math.min(src.most, z)); if (src.busy) return; src.busy = true; while (source === src && Math.abs(src.want / src.zoom - 1) > .01) { const w = src.want; await src.setZoom(w); if (src.want === w) break; } src.want = src.zoom; src.busy = false; };
+      if (base !== can.zoom.min || set.zoom) src.setZoom(1);
     }
     $('torch').hidden = !can.torch; let on = false;
     $('torch').setAttribute('aria-pressed', false);
@@ -100,26 +101,17 @@
 
   // ---------- ijken ----------
   const cal = $('calCanvas'), cctx = cal.getContext('2d');
-  const KALIBER = 'trebleye-ijk';
-  let drag = -1, turned = 0, steady = null, locked = false, misses = 0, tries = 0, zooms = 0, wait = 0, known = false, tipped = 0;
+  const ZOOM = 'Zoom in tot het bord de ring vult. Ik herken het dan vanzelf.';
+  let drag = -1, turned = 0, steady = null, locked = false, misses = 0, tries = 0, wait = 0, tipped = 0, place = null;
   const isAuto = () => $('auto').checked;
-  function calibrate(keep) {
+  function calibrate() {
     clearTimeout(timer); clearTimeout(demoTimer);
-    manual = false; steady = null; locked = known = false; misses = tries = zooms = wait = 0; eye.own = false; eye.s = 0;
-    if (!keep) {
-      let saved = null;
-      try { saved = JSON.parse(localStorage.getItem(KALIBER)); } catch (e) { /* geen opslag */ }
-      if (saved && saved.w === source.w && saved.h === source.h) {
-        // Staat de telefoon nog op dezelfde plek, dan kunnen we meteen door.
-        points = saved.points; turned = saved.turned || 0; locked = true; known = source.kind === 'camera';
-        if (source.setZoom && saved.zoom) source.setZoom(saved.zoom, true);
-      } else {
-        const r = Math.min(source.w, source.h) * 0.33; turned = 0;
-        points = Board.CAL.map(p => [source.w / 2 + p.x / 170 * r, source.h / 2 + p.y / 170 * r]);
-      }
-    } else locked = true;
+    // Altijd neutraal beginnen: het hele beeld, niet ingezoomd en nog geen raster. Jij zoomt, de app herkent het bord.
+    manual = false; steady = null; locked = false; misses = tries = wait = 0; eye.own = false; eye.s = 0; turned = 0; place = null;
+    if (source.zoomTo && Math.abs(source.zoom - 1) > .01) source.zoomTo(1);
+    const r = Math.min(source.w, source.h) * 0.33; points = Board.CAL.map(p => [source.w / 2 + p.x / 170 * r, source.h / 2 + p.y / 170 * r]);
     $('camera').hidden = source.kind !== 'camera'; if (source.lock) source.lock(false);
-    $('tips').replaceChildren(); calText('Ik zoek het bord.');
+    $('tips').replaceChildren(); calText(ZOOM); $('angle').hidden = true;
     show('calibrate'); calibrateLoop();
   }
   function calibrateLoop() {
@@ -135,9 +127,11 @@
       timer = setTimeout(live, 60);
     })();
   }
-  // Een beeld om in te zoeken. part < 1: alleen het midden, voor een bord dat klein in beeld is.
-  function frame(size, part = 1) {
-    const w = source.w * part, h = source.h * part, k = Math.min(1, size / Math.max(w, h)), x = (source.w - w) / 2, y = (source.h - h) / 2;
+  // Een beeld om in te zoeken. seen: alleen het stuk waar je op hebt ingezoomd, dan is een klein bord scherper.
+  function frame(size, part) {
+    let x = 0, y = 0, w = source.w, h = source.h;
+    if (part && eye.s) { const W = Math.min(w, cal.width / eye.s), HH = Math.min(h, cal.height / eye.s); x = Math.max(0, Math.min(w - W, eye.x - W / 2)); y = Math.max(0, Math.min(h - HH, eye.y - HH / 2)); w = W; h = HH; }
+    const k = Math.min(1, size / Math.max(w, h));
     full.width = Math.round(w * k); full.height = Math.round(h * k);
     fctx.drawImage(source.el, -x * k, -y * k, source.w * k, source.h * k);
     return { px: fctx.getImageData(0, 0, full.width, full.height).data, w: full.width, h: full.height, k, x, y };
@@ -151,57 +145,60 @@
   const seen = { found: null, took: 0, events: [] };
   window.trebleye = () => ({ source, game, detector, tracker, points, ...seen });
   function search() {
-    const t0 = performance.now(), found = locate(++tries % 3 ? 1 : 0.55);
+    const t0 = performance.now(), found = locate(++tries % 3 > 0);
     seen.found = !!found; seen.took = Math.round(performance.now() - t0);
-    known = false;
     if (found) { points = found; for (let i = 0; i < turned; i++) turnBoard(); locked = true; misses = 0; settle(); return; }
-    steady = null; $('tips').replaceChildren();
-    calText(tries < 8 ? 'Ik zoek het bord. Richt de camera op het hele bord.' : 'Nog geen bord. Haal de darts eruit en zorg voor licht. Of sleep de vier punten naar de buitenste draad.');
-    // Lukt het niet, dan is het bord misschien te klein in beeld: andere zoomstand proberen.
-    if (tries % 6 === 0 && source.setZoom && !source.ownZoom) source.setZoom([1.5, 2, 1][(tries / 6 - 1) % 3]);
+    steady = place = null; $('tips').replaceChildren(); $('angle').hidden = true;
+    calText(tries < 14 ? ZOOM : 'Ik zie het bord nog niet. Haal de darts eruit en zorg voor licht. Of sleep de vier punten naar de buitenste draad.');
   }
   // Bord gevonden: alleen nog bijstellen. Dat is veel sneller dan opnieuw zoeken, dus het raster loopt vloeiend mee.
   function follow() {
     const img = frame(1280), H = Board.fromCalibration(points.map(p => p.map(v => v * img.k)));
-    const fit = H && Calibrate.refine(img, H, misses || known ? [15, 9, 5, 3] : [8, 4]);
-    if (!fit || fit.quality < 0.6) { if (++misses > (known ? 5 : 2)) { locked = known = false; steady = null; tries = 0; } return; }
+    const fit = H && Calibrate.refine(img, H, misses ? [15, 9, 5, 3] : [8, 4]);
+    if (!fit || fit.quality < 0.6) { if (++misses > 2) { locked = false; steady = place = null; tries = 0; } return; }
     misses = 0; seen.found = true;
     points = Calibrate.corners(fit.H).map(p => p.map(v => v / img.k));
     settle();
     if (performance.now() - tipped > 800) {
       tipped = performance.now();
-      $('tips').replaceChildren(...Calibrate.advice(Board.fromCalibration(points), source.w, source.h, source.zoom).concat(Calibrate.light(img, fit.H)).map(t => el('li', '', t)));
+      const at = Board.fromCalibration(points); place = Calibrate.angle(at, source.w, source.h, source.zoom); showAngle();
+      $('tips').replaceChildren(...Calibrate.advice(at, source.w, source.h, more()).concat(Calibrate.light(img, fit.H)).map(t => el('li', '', t)));
     }
-    if (steady && steady.n > 2 && !source.ownZoom) autoZoom();
     if (!isAuto()) calText('Bord gevonden. Staat de 20 goed? Tik op Start.');
+    else if (source.kind === 'camera' && small()) calText('Bord gevonden. Zoom nog in tot het de ring vult.');
+    else if (!fits()) calText('Bord gevonden. De hoek kan nog beter, maar je mag ook starten.');
     else if (steady && !steady.from) calText('Bord gevonden. Houd de telefoon stil of zet hem neer.');
   }
-  // Zoomt de camera tot het bord het beeld vult: dan zijn de punten van de darts scherper te zien.
-  function autoZoom() {
-    if (!source.setZoom || zooms > 2) return;
-    const H = Board.fromCalibration(points); let edge = 0;
-    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, p = Board.apply(H, 235 * Math.sin(a), 235 * Math.cos(a)); edge = Math.max(edge, Math.abs(p[0] / source.w - .5), Math.abs(p[1] / source.h - .5)); }
-    const want = Math.max(1, Math.min(2.5, source.zoom * 0.47 / edge));
-    zooms++;
-    if (Math.abs(want / source.zoom - 1) > 0.1) source.setZoom(want); else zooms = 9;
+  // Bij een slechte hoek beginnen we niet vanzelf: je krijgt eerst de kans om de telefoon te verzetten.
+  const more = () => !!source.zoomTo && source.want < source.most * .98;
+  const small = () => { const d = (a, b) => Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]); return more() && Math.max(d(0, 2), d(1, 3)) < Math.min(source.w, source.h) * .55; };
+  const fits = () => source.kind !== 'camera' || !place || (place.good && !small());
+  function showAngle() {
+    $('angle').hidden = source.kind === 'demo' || !place; if (!place) return;
+    $('angle').classList.toggle('good', place.good); if ($('angleText').textContent !== place.text) $('angleText').textContent = place.text;
+    $('angleCam').setAttribute('transform', `rotate(${-Math.max(-80, Math.min(80, place.side)).toFixed(0)})`);
+  }
+  { // de twee goede stukken, van bovenaf gezien
+    const A = Calibrate.ANGLE, at = (d, r) => `${(r * Math.sin(d * Math.PI / 180)).toFixed(1)} ${(r * Math.cos(d * Math.PI / 180)).toFixed(1)}`, part = k => `M${at(k * A.from, 26)}L${at(k * A.from, 54)}A54 54 0 0 ${k > 0 ? 0 : 1} ${at(k * A.to, 54)}L${at(k * A.to, 26)}A26 26 0 0 ${k > 0 ? 1 : 0} ${at(k * A.from, 26)}Z`;
+    $('angleZone').setAttribute('d', part(1) + part(-1));
   }
   // Ligt het raster even op dezelfde plek, dan tellen we af en beginnen we.
   function settle() {
     const off = steady ? Math.max(...points.map((p, i) => Math.hypot(p[0] - steady.at[i][0], p[1] - steady.at[i][1]))) : 0;
     const size = Math.hypot(points[0][0] - points[2][0], points[0][1] - points[2][1]);
     if (!steady || off > size * 0.04) steady = { at: points, n: 1, from: 0 };
-    else if (++steady.n >= (known ? 4 : 8) && !steady.from) steady.from = performance.now();
+    else if (++steady.n >= 8 && !steady.from) steady.from = performance.now();
   }
   function countdown() {
-    const on = isAuto() && !manual, left = on && locked && steady && steady.from && performance.now() > wait ? (known ? 0 : 3) - (performance.now() - steady.from) / 1000 : null;
+    const on = isAuto() && !manual && fits(), left = on && locked && steady && steady.from && performance.now() > wait ? 3 - (performance.now() - steady.from) / 1000 : null;
     $('autoNum').textContent = left === null ? '' : Math.max(1, Math.ceil(left));
-    $('autoBox').dataset.step = left !== null ? 'tel' : on ? 'zoek' : 'hand';
+    $('autoBox').dataset.step = left !== null ? 'tel' : locked && !small() ? 'hand' : 'zoek';
     if (left !== null) calText('Ik begin vanzelf. Staat de 20 goed en is het bord leeg?');
     if (left === null || left > 0) return false;
     start(); return true;
   }
   function setAuto(on) {
-    $('auto').checked = $('calAuto').checked = on; steady = null; known = false; keepForm(); manual = false;
+    $('auto').checked = $('calAuto').checked = on; steady = null; keepForm(); manual = false;
   }
   function turnBoard() { points = Calibrate.corners(Calibrate.turn(Board.fromCalibration(points), 2)); }
   function calText(text) { if ($('calMsg').textContent !== text) $('calMsg').textContent = text; }
@@ -212,9 +209,11 @@
       ctx.beginPath(); for (let i = 0; i <= 72; i++) ctx.lineTo(...at(i * Math.PI / 36, r)); ctx.stroke();
     }
     ctx.font = `bold ${15 * unit}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const top = at(0, R.doubleOut), low = at(Math.PI, R.doubleOut), big = Math.hypot(top[0] - low[0], top[1] - low[1]) / unit > 190; // klein bord: geen cijfers door elkaar
     for (let i = 0; i < 20; i++) {
       const a = (i * 18 - 9) * Math.PI / 180;
       ctx.beginPath(); ctx.moveTo(...at(a, R.outerBull)); ctx.lineTo(...at(a, R.doubleOut)); ctx.stroke();
+      if (!big) continue;
       const p = at(a + Math.PI / 20, 135);
       ctx.lineWidth = 4 * unit; ctx.strokeStyle = '#000'; ctx.strokeText(ORDER[i], ...p); ctx.fillStyle = '#fff'; ctx.fillText(ORDER[i], ...p);
       ctx.lineWidth = 1.5 * unit; ctx.strokeStyle = '#ffffff';
@@ -222,16 +221,14 @@
   }
 
   // ---------- inzoomen op het scherm ----------
-  // eye: s = schermpixels per beeldpixel, (x, y) = midden. Volgt het bord vanzelf, tot je zelf knijpt of schuift.
+  // eye: s = schermpixels per beeldpixel, (x, y) = midden. Begint met het hele beeld; jij zoomt.
   const eye = { s: 0, x: 0, y: 0, own: false };
   const wide = () => Math.min(cal.width / source.w, cal.height / source.h);
   function aimEye() {
     const d = Math.min(3, devicePixelRatio || 1), W = Math.round(cal.clientWidth * d), HH = Math.round(cal.clientHeight * d);
     if (cal.width !== W || cal.height !== HH) { cal.width = W; cal.height = HH; }
     if (eye.own) return;
-    let s = wide(), x = source.w / 2, y = source.h / 2;
-    const H = locked && Board.fromCalibration(points);
-    if (H) { const c = Calibrate.corners(H), r = Math.max(...c.map(p => Math.hypot(p[0] - (c[0][0] + c[2][0]) / 2, p[1] - (c[0][1] + c[2][1]) / 2))) * 1.4; [x, y] = Board.apply(H, 0, 0); s = Math.max(s, Math.min(cal.width, cal.height) / 2 / r); }
+    const s = wide(), x = source.w / 2, y = source.h / 2;
     if (!eye.s) Object.assign(eye, { s, x, y }); else { eye.s += .25 * (s - eye.s); eye.x += .25 * (x - eye.x); eye.y += .25 * (y - eye.y); }
   }
   // Knijpen, slepen en scrollen op een canvas. at: plek in schermpixels van de canvas.
@@ -254,9 +251,18 @@
     const [x, y] = toSource([px, py]), s = Math.max(wide(), Math.min(wide() * 16, eye.s * f));
     eye.own = true; eye.s = s; eye.x = x - (px - cal.width / 2) / s; eye.y = y - (py - cal.height / 2) / s; clampEye();
   }
-  const pointsOn = () => manual || !isAuto() || !locked;
+  // Zoomen doet eerst de lens (scherper), daarna het scherm. Terug gaat andersom.
+  function zoomBoth(f, px, py) {
+    if (!source) return; const digital = eye.s / wide(), lens = source.zoomTo && drag < 0 && !manual;
+    if (lens && f > 1 && source.want < source.most * .99) source.zoomTo(source.want * f);
+    else if (lens && f < 1 && digital < 1.02) source.zoomTo(source.want * f); else zoomEye(f, px, py);
+  }
+  const zoomNow = () => (source.zoomTo ? source.want : 1) * eye.s / wide(), zoomLow = () => source.zoomTo ? source.least : 1, zoomTop = () => (source.zoomTo ? source.most : 1) * (source.zoomTo ? 2 : 6);
+  let sliding = false;
+  function showZoom() { const z = zoomNow(), a = Math.log(zoomLow()), b = Math.log(zoomTop()); if (!sliding) $('eyeZoom').value = (Math.log(z) - a) / (b - a); $('eyeNum').textContent = z.toFixed(1).replace('.0', '').replace('.', ',') + 'x'; }
+  const pointsOn = () => manual || (!locked && tries >= 14) || (locked && !isAuto());
   function drawCal() {
-    aimEye(); $('eyeFit').hidden = !eye.own;
+    aimEye(); $('eyeFit').hidden = !(eye.own || source.zoomTo && source.want > 1.05); showZoom();
     const u = Math.min(3, devicePixelRatio || 1) / eye.s; // beeldpixels per schermpunt
     cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.fillStyle = '#000'; cctx.fillRect(0, 0, cal.width, cal.height);
     cctx.setTransform(eye.s, 0, 0, eye.s, cal.width / 2 - eye.x * eye.s, cal.height / 2 - eye.y * eye.s);
@@ -264,7 +270,7 @@
     const H = Board.fromCalibration(points);
     if (H && (locked || pointsOn())) grid(cctx, H, u);
     // Punten alleen tonen als je ze nodig hebt.
-    if (pointsOn() && (manual || tries >= 8 || !isAuto())) points.forEach(([x, y], i) => {
+    if (pointsOn() && (manual || tries >= 14)) points.forEach(([x, y], i) => {
       cctx.beginPath(); cctx.arc(x, y, 13 * u, 0, 7); cctx.lineWidth = 3 * u; cctx.strokeStyle = '#ffd21f'; cctx.stroke();
       cctx.font = `bold ${15 * u}px sans-serif`; cctx.textAlign = 'center';
       const ty = y + (i === 2 ? 28 : -26) * u;
@@ -292,7 +298,7 @@
       points[drag] = [Math.max(0, Math.min(source.w, x + grab[0])), Math.max(0, Math.min(source.h, y + grab[1]))]; return true;
     },
     up() { drag = -1; }, cancel() { drag = -1; },
-    zoom: (f, x, y) => source && zoomEye(f, x, y),
+    zoom: zoomBoth,
     pan(dx, dy) { if (!source || (!eye.own && Math.hypot(dx, dy) < 3)) return; eye.own = true; eye.x -= dx / eye.s; eye.y -= dy / eye.s; clampEye(); }
   });
   // Zelfde gebaren op het camerabeeld tijdens het spel.
@@ -320,7 +326,6 @@
     const H = Board.fromCalibration(points);
     region = H && Board.region(H, source.w, source.h, 680, source.zoom);
     if (!region || region.w < 80 || region.h < 80) { calText('De vier punten kloppen niet. Zet ze op de buitenste draad.'); return; }
-    if (source.kind !== 'demo') try { localStorage.setItem(KALIBER, JSON.stringify({ w: source.w, h: source.h, points, turned, zoom: source.zoom })); } catch (e) { /* geen opslag */ }
     work.width = $('preview').width = region.w; work.height = $('preview').height = region.h;
     const habit = detector && detector.habit; // geleerde hoek van je darts meenemen
     detector = new Detector(region); if (habit) detector.habit = habit;
@@ -978,11 +983,16 @@
   $('wonFix').onclick = () => { stopCount(); $('won').close(); };
   $('won').oncancel = stopCount;
   $('empty').onclick = $('emptyNow').onclick = inMenu(() => { rebuild(); if (!myTurn()) return render(); if (game.state().winner !== null) return countNext(); if (game.turn.darts.length) nextTurn(); say('Oké, dit is het lege bord.'); render(); });
-  $('recal').onclick = inMenu(() => { if (source.kind === 'file') video.pause(); detector = null; calibrate(true); });
+  $('recal').onclick = inMenu(() => { if (source.kind === 'file') video.pause(); detector = null; calibrate(); });
   $('quit').onclick = inMenu(leave);
-  $('calFind').onclick = () => { manual = locked = known = false; turned = tries = zooms = 0; steady = null; eye.own = false; source.ownZoom = false; };
-  $('calTurn').onclick = () => { turned = (turned + 1) % 10; steady = null; known = false; turnBoard(); };
-  $('eyeIn').onclick = () => zoomEye(1.5); $('eyeOut').onclick = () => zoomEye(1 / 1.5); $('eyeFit').onclick = () => { eye.own = false; };
+  $('calFind').onclick = calibrate;
+  $('calTurn').onclick = () => { turned = (turned + 1) % 10; steady = null; turnBoard(); };
+  $('eyeIn').onclick = () => zoomBoth(1.3); $('eyeOut').onclick = () => zoomBoth(1 / 1.3); $('eyeFit').onclick = () => { eye.own = false; if (source.zoomTo) source.zoomTo(1); };
+  $('eyeZoom').oninput = () => { // schuif: eerst de lens, wat daarna overblijft het scherm
+    sliding = true; const a = Math.log(zoomLow()), z = Math.exp(a + $('eyeZoom').value * (Math.log(zoomTop()) - a)), lens = source.zoomTo ? Math.min(source.most, z) : 1, rest = Math.max(1, z / lens);
+    if (source.zoomTo) source.zoomTo(lens); if (rest > 1.01) zoomEye(rest * wide() / eye.s); else eye.own = false;
+  };
+  $('eyeZoom').onchange = () => { sliding = false; };
   $('nearIn').onclick = () => zoomNear(1.5); $('nearOut').onclick = () => zoomNear(1 / 1.5);
   // ---------- geluid ----------
   document.addEventListener('click', () => { if ($('speak').checked || $('thud').checked || $('crowd').checked) Sound.unlock(); if ($('speak').checked) Sound.load(); if ($('thud').checked || $('crowd').checked) Sound.loadFx(); }, true);
@@ -1052,7 +1062,10 @@
   function offerResume() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* geen opslag */ } $('resume').hidden = !(s && s.turns && (s.turns.some(t => t.darts.length) || s.match && s.match.done.length)); return s; }
   $('resume').onclick = () => { game = Training.load(offerResume()); speak = $('form').elements.speak.checked; thud = $('form').elements.thud.checked; openCreate('loaded'); $('setupMsg').textContent = `${game.mode ? game.title : game.players.join(' tegen ') + ', ' + (game.kind ? 'Cricket' : game.start)}. Je gaat verder waar je was.`; $('setupMsg').classList.remove('warn'); };
   const mine = Mine({ $, el, show, drawHeat, named: name => { if (/^(Speler 1)?$/.test($('p1').value.trim())) $('p1').value = name; } });
-  const friends = Friends({ $, el, show, mine, change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value || 501, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
+  // Jouw pijlen (en die van je tegenstander) vliegen ook echt in het bord.
+  const dress3d = theirs => { Podium.kits[0] = profile ? profile.kit : null; if (theirs !== undefined) Podium.kits[1] = theirs || Pijl.RIVAL; };
+  let profile = null; profile = Profile({ $, el, show, mine, changed: () => dress3d() }); dress3d(null);
+  const friends = Friends({ $, el, show, mine, profile, rival: p => dress3d(p && p.card.kit), change: () => openCreate('online'), begin: beginDuel, stop: stopDuel, format: () => { const f = $('form').elements; return { start: +f.start.value || 501, double: f.double.checked, sets: +f.sets.value, legs: +f.legs.value }; } });
   addEventListener('pagehide', () => { if (duel) { duel.line.send('bye', {}); if (duel.saving) duel.flush(); } });
   formatText(); offerResume(); drawBoards(true);
   if (document.fonts) Promise.all([document.fonts.load('800 extra-condensed 30px Archivo'), document.fonts.ready]).then(() => drawBoards(false)).catch(() => {});

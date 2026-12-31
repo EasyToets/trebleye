@@ -70,6 +70,10 @@ legend { padding: 0 0 6px; color: var(--dim); font-size: .92rem; }
 #calCanvas { display: block; width: 100%; height: min(100vw, 56dvh); touch-action: none; }
 .zoombar { position: absolute; right: 12px; bottom: 12px; display: flex; border-radius: var(--r); overflow: hidden; background: rgb(14 28 124 / .92); }
 .zoombar button { width: auto; min-width: 50px; min-height: 48px; border-radius: 0; background: none; }
+#calibrate .zoombar { left: 12px; align-items: center; } #calibrate .zoombar input { flex: 1; min-width: 0; } #eyeNum { min-width: 52px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+#eyeFit { position: absolute; right: 12px; top: 12px; width: auto; min-height: 44px; }
+#angle { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); } #angle[hidden] { display: none; } #angle p { margin: 0; font-weight: 600; }
+#angle svg { width: 112px; } #angle .wall { stroke: var(--text); stroke-width: 5; } #angleZone { fill: var(--sisal); opacity: .6; } #angleCam path { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; } #angleCam rect { fill: var(--red); } #angleCam { transition: transform .3s; } #angle.good #angleZone { opacity: 1; }
 #eyeIn, #eyeOut, #nearIn, #nearOut { font-size: 1.5rem; line-height: 1; padding: 0; }
 details { margin-top: 6px; }
 summary { padding: 14px 0; color: var(--dim); cursor: pointer; font-weight: 500; }
@@ -186,7 +190,7 @@ dialog .tabs { background: var(--bg); }
 #heat { display: block; width: min(100%, 38dvh); margin: 0 auto 8px; }
 #won[open] #heat { animation: slam .5s ease-out both; }
 /* zoeken: een ring van twintig vakken draait over het beeld tot het bord vaststaat */
-.stage:has([data-step=zoek]) .pane::before { content: ""; position: absolute; z-index: 1; left: 50%; top: 50%; width: 62%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: repeating-conic-gradient(var(--sisal) 0 9deg, transparent 9deg 18deg); -webkit-mask: radial-gradient(closest-side, transparent 93%, #000 94%); mask: radial-gradient(closest-side, transparent 93%, #000 94%); opacity: .85; animation: spin 7s linear infinite; }
+.stage:has([data-step=zoek]) .pane::before { content: ""; position: absolute; z-index: 1; left: 50%; top: 50%; width: 62%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: repeating-conic-gradient(var(--sisal) 0 9deg, transparent 9deg 18deg); -webkit-mask: radial-gradient(closest-side, transparent 93%, #000 94%); mask: radial-gradient(closest-side, transparent 93%, #000 94%); opacity: .7; }
 #autoBox[data-step=tel] #autoNum { color: var(--ink); font-size: 3.6rem; font-weight: 900; }
 
 /* jouw potjes */
@@ -349,8 +353,8 @@ h1, h2, .primary, .home b { word-spacing: .12em; }
 header h2 { font: italic 800 expanded 1rem/1.2 var(--font); }
 /* Knoppen zijn toetsen: ze hebben een zijkant en gaan omlaag als je drukt. */
 button { --side: #0a1566; }
-button:not(.plain, .icon, .links button, .under button, .tabs button, .chips button, .zoombar button, .list button, .home > button, #me, #camera button) { box-shadow: 0 5px 0 var(--side); transition: transform .07s, box-shadow .07s, background .15s; margin-bottom: 5px; }
-button:not(.plain, .icon, .links button, .under button, .tabs button, .chips button, .zoombar button, .list button, .home > button, #me, #camera button):active { transform: translateY(5px); box-shadow: 0 0 0 var(--side); }
+button:not(.plain, .icon, .links button, .under button, .tabs button, .chips button, .zoombar button, .list button, .home > button, #me, #meFace, #proFace, .pic, .inks button, #camera button) { box-shadow: 0 5px 0 var(--side); transition: transform .07s, box-shadow .07s, background .15s; margin-bottom: 5px; }
+button:not(.plain, .icon, .links button, .under button, .tabs button, .chips button, .zoombar button, .list button, .home > button, #me, #meFace, #proFace, .pic, .inks button, #camera button):active { transform: translateY(5px); box-shadow: 0 0 0 var(--side); }
 button.primary { --side: var(--under); font: italic 800 expanded 1rem/1.2 var(--font); }
 #close .yes { --side: var(--under); }
 .links button:active, .list button:active { transform: none; opacity: .7; }
@@ -449,3 +453,24 @@ dialog { border-radius: 14px; box-shadow: 0 8px 0 #0a1566; } dialog::backdrop { 
 @media (max-width: 819px) { #friendView canvas { max-height: max(230px, 100dvh - 540px); } #play:has(.out:not(.far)) #friendView canvas, #play:has(#status:not(:empty)) #friendView canvas { max-height: max(230px, 100dvh - 612px); } }
 @media (max-width: 819px) { #play:has(#friendView:not([hidden])) :is(#status, .player dl) { display: none; }
   #play:has(#friendView:not([hidden])) #friendView canvas { max-height: max(230px, 100dvh - 450px); } #play:has(#friendView:not([hidden])):has(.out:not(.far)) #friendView canvas { max-height: max(230px, 100dvh - 500px); } }
+
+/* profiel en pijlen */
+.face { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: var(--sisal); color: var(--ink); font: 900 1.25rem/1 var(--font); } .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.face.big { width: 96px; height: 96px; font-size: 2.6rem; }
+#meFace, #proFace, .pic { width: auto; min-height: 0; padding: 0; background: none; border-radius: 50%; }
+.mine { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 14px; } .mine #login { grid-column: 1 / -1; }
+#profile, #kit { max-width: 640px; margin-inline: auto; }
+.pro { display: flex; align-items: center; gap: 18px; margin: 6px 0 18px; } .pro h2 { margin: 0; font-size: 1.7rem; overflow-wrap: anywhere; } .pro p { margin: 6px 0 0; color: var(--dim); }
+.case { margin: 0 -16px 18px; padding: 0 16px 16px; background: var(--panel); } .case canvas { display: block; width: calc(100% + 32px); margin: 0 -16px; height: 210px; cursor: grab; background: var(--raised); } #profile .case canvas { margin-bottom: 16px; } #kit .case canvas { margin-bottom: 12px; } #kitTabs { margin-bottom: 18px; } .case h2 { margin: 0; overflow-wrap: anywhere; } .case > p { margin: 4px 0 0; color: var(--dim); }
+#proLines { display: grid; grid-template-columns: auto 1fr; gap: 0 18px; margin: 12px 0 0; } #proLines dt, #proLines dd { margin: 0; padding: 9px 0; border-top: 1px solid var(--line); } #proLines dt { color: var(--dim); } #proLines dd { font-weight: 600; }
+#proMine { display: grid; gap: 14px; padding-bottom: 28px; } #proMine .msg:empty { display: none; } #proMine .list label { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 60px; } #proMine select { width: auto; max-width: 60%; } #proMine .row { flex-wrap: wrap; } #proMine .row button { flex: 1 1 30%; padding-inline: 8px; }
+#kit .case.top { position: sticky; top: 0; z-index: 3; margin-bottom: 12px; padding-bottom: 12px; } #kit .case canvas { height: 190px; }
+#kitSum { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; } #kitSum b, #kitSum small { display: block; } #kitSum b { font: 800 1.25rem/1.1 var(--font); font-variant-numeric: tabular-nums; } #kitSum small { color: var(--dim); }
+.opts { border: 0; margin: 0 0 18px; padding: 0; min-width: 0; } .opts legend { padding: 0; margin-bottom: 8px; font-weight: 700; } .opts > div { display: flex; flex-wrap: wrap; gap: 9px; } .opts > p { margin: 8px 0 0; color: var(--dim); }
+.opts button { width: auto; min-height: 46px; padding: 0 15px; font-size: .96rem; } .opts button[aria-pressed=true] { background: var(--sisal); color: var(--ink); --side: var(--under); }
+.inks button { width: 46px; padding: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); } .inks button[aria-pressed=true] { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--sisal); }
+.dial { display: grid; grid-template-columns: 1fr auto; margin-bottom: 18px; font-weight: 700; } .dial input { grid-column: 1 / -1; width: 100%; min-height: 40px; } .dial b { font-variant-numeric: tabular-nums; }
+.kitName { display: grid; gap: 8px; font-weight: 700; }
+.who .pic { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; text-align: left; border-radius: 0; color: var(--text); } .who .pic .face { flex: none; }
+#frRival { display: flex; align-items: center; justify-content: center; gap: 12px; } #frRival[hidden] { display: none; }
+#proFace:disabled { opacity: 1; filter: none; cursor: default; color: inherit; }

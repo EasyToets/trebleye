@@ -44,7 +44,7 @@
     <button type="button" id="goPlay"><b>Speel</b><small>501, Cricket en meer</small></button>
     <button type="button" id="goTrain"><b>Training</b><small>Drie spellen</small></button>
     <button type="button" id="goOnline" hidden><b>Online</b><small></small></button>
-    <div class="mine"><button type="button" id="me"><span class="top"><b></b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></span><span id="meFacts"></span></button><button type="button" id="login" hidden>Inloggen</button></div>
+    <div class="mine"><button type="button" id="meFace" aria-label="Jouw profiel en pijlen"></button><button type="button" id="me"><span class="top"><b></b><small></small><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg></span><span id="meFacts"></span></button><button type="button" id="login" hidden>Inloggen</button></div>
     <div class="links">
       <button type="button" id="full" hidden><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg><span>Volledig scherm</span></button>
       <button type="button" id="install" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Zet als app op je telefoon</span></button>
@@ -123,12 +123,38 @@
   <section id="statsGames" class="played"><div id="games" class="list"></div><button id="gamesMore">Meer potjes</button></section>
 </main>
 
+<main id="profile" class="view" hidden>
+  <header><button id="proBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="proTitle">Jouw profiel</h2><span class="icon"></span></header>
+  <section class="pro"><button id="proFace" aria-label="Foto kiezen"></button><div><h2 id="proName"></h2><p id="proBits"></p></div></section>
+  <section class="case"><canvas id="proDart" role="img" aria-label="De dart in 3D. Sleep om te draaien."></canvas><h2 id="proKit"></h2><p id="proWeight"></p><dl id="proLines"></dl></section>
+  <div id="proMine">
+    <button id="proEdit" class="primary big">Pijlen aanpassen</button>
+    <p id="proState" class="msg" role="status"></p>
+    <div class="list">
+      <label>Ik gooi met <select id="proHand"><option value="">Zeg ik niet</option><option value="rechts">Rechts</option><option value="links">Links</option></select></label>
+      <label>Favoriete dubbel <select id="proDub"></select></label>
+    </div>
+    <div class="row"><button id="proPhoto">Foto kiezen</button><button id="proPhotoOff">Foto weg</button><button id="proRename">Naam wijzigen</button></div>
+    <button id="proAccount"></button><input type="file" id="proFile" accept="image/*" hidden>
+  </div>
+</main>
+
+<main id="kit" class="view" hidden>
+  <header><button id="kitBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Jouw pijlen</h2><span class="icon"></span></header>
+  <div class="case top"><canvas id="kitDart" role="img" aria-label="Jouw dart in 3D. Sleep om te draaien."></canvas><div id="kitSum"></div></div>
+  <p id="kitWarn" class="msg warn" hidden>Op officiële toernooien mag een dart hooguit 40 gram en 200 mm zijn.</p>
+  <div id="kitTabs" class="tabs" role="group" aria-label="Onderdeel"></div>
+  <div id="kitForm"></div>
+  <label class="kitName">Naam of merk <input id="kitName" maxlength="24" placeholder="Bijvoorbeeld: mijn wedstrijdset" autocomplete="off"></label>
+  <div class="bar"><button id="kitDone" class="primary">Klaar</button></div>
+</main>
+
 <main id="friends" class="view" hidden>
   <header><button id="frBack" class="plain icon" aria-label="Terug"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Online spelen</h2><span class="icon"></span></header>
   <p id="frMsg" class="msg" role="status"></p>
   <section id="frOut" class="big" hidden><h2>Speel tegen een vriend</h2><p id="frOutText"></p><button id="frAccount" class="primary big">Account maken</button><button id="frLogin">Ik heb al een account</button></section>
   <section id="frWait" class="big" hidden><h2 id="frWaitTitle"></h2><p id="frWaitText"></p><p id="frWaitForm" class="form"></p><button id="frSend" class="primary big">Stuur de link</button><button id="frCancel">Toch niet</button></section>
-  <section id="frReady" class="big" hidden><h2 id="frReadyTitle"></h2><p id="frReadyForm" class="form"></p><p id="frReadyPeer" role="status"></p><button id="frCamera" class="primary big"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button><button id="frHand">Met de hand tellen</button><button id="frNo" class="plain">Partij stoppen</button><p>Je tegenstander ziet alleen je bord, zonder geluid, en alleen als jij gooit.</p></section>
+  <section id="frReady" class="big" hidden><h2 id="frReadyTitle"></h2><button id="frRival" hidden></button><p id="frReadyForm" class="form"></p><p id="frReadyPeer" role="status"></p><button id="frCamera" class="primary big"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Start met camera</button><button id="frHand">Met de hand tellen</button><button id="frNo" class="plain">Partij stoppen</button><p>Je tegenstander ziet alleen je bord, zonder geluid, en alleen als jij gooit.</p></section>
   <div id="frIn" hidden>
     <div id="frNews" class="list"></div>
     <section><h2>Vrienden</h2><div id="frList" class="list"></div><p id="frNone">Nog geen vrienden. Deel je code of vul die van een ander in.</p></section>
@@ -142,9 +168,14 @@
   <div class="stage">
     <div class="pane">
       <canvas id="calCanvas" aria-label="Camerabeeld. Knijp om in te zoomen."></canvas>
-      <div class="zoombar"><button id="eyeOut" aria-label="Uitzoomen">−</button><button id="eyeFit" hidden>Passend</button><button id="eyeIn" aria-label="Inzoomen">+</button></div>
+      <button id="eyeFit" hidden>Heel beeld</button>
+      <div class="zoombar"><button id="eyeOut" aria-label="Uitzoomen">−</button><input id="eyeZoom" type="range" min="0" max="1" step="0.005" value="0" aria-label="Zoom"><button id="eyeIn" aria-label="Inzoomen">+</button><output id="eyeNum">1x</output></div>
     </div>
     <div id="autoBox" data-step="zoek"><b id="autoNum"></b><p id="calMsg" role="status"></p></div>
+  </div>
+  <div id="angle" hidden>
+    <svg viewBox="-60 -8 120 68" aria-hidden="true"><path id="angleZone"/><path d="M-22 0H22" class="wall"/><g id="angleCam"><path d="M0 4V46"/><rect x="-7" y="44" width="14" height="8" rx="2"/></g></svg>
+    <p id="angleText" role="status"></p>
   </div>
   <ul id="tips"></ul>
   <details>
@@ -153,7 +184,6 @@
       <label class="switch"><span>Vanzelf beginnen</span><input type="checkbox" id="calAuto"></label>
       <div id="camera" hidden>
         <label id="lensRow">Lens <select id="lens"></select></label>
-        <label id="zoomRow">Zoom <input id="zoom" type="range"></label>
         <button id="torch">Lampje</button>
       </div>
     </div>
@@ -246,6 +276,10 @@
   <p id="accMsg" class="msg warn" role="alert"></p>
   <button id="accClose" class="plain">Sluiten</button>
 </dialog>
+<dialog id="nameBox">
+  <h2>Naam wijzigen</h2>
+  <form id="nameForm" class="stack"><label>Nieuwe naam <input id="newName" maxlength="16" required autocomplete="nickname"></label><p id="nameMsg" class="msg warn" role="alert"></p><button id="nameYes" class="primary big">Opslaan</button><button type="button" id="nameNo" class="plain">Annuleren</button></form>
+</dialog>
 <dialog id="picker">
   <h2 id="pickTitle">Dart invoeren</h2>
   <div id="close" role="group" aria-label="Vakken vlakbij"></div>
@@ -265,6 +299,8 @@
 <script src="js/calibrate.js"></script>
 <script src="js/learn.js"></script>
 <script src="js/tracker.js"></script>
+<script src="js/punt-net.js"></script>
+<script src="js/punt.js"></script>
 <script src="js/detector.js"></script>
 <script src="js/game.js"></script>
 <script src="js/cricket.js"></script>
@@ -272,6 +308,7 @@
 <script src="js/train.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/draw.js"></script>
+<script src="js/pijl.js"></script>
 <script src="js/bord3d.js"></script>
 <script src="js/podium.js"></script>
 <script src="js/sound.js"></script>
@@ -280,6 +317,7 @@
 <script src="js/store.js"></script>
 <script src="js/mine.js"></script>
 <script src="js/online.js"></script>
+<script src="js/profiel.js"></script>
 <script src="js/friends.js"></script>
 <script src="js/app.js"></script>
 </body>

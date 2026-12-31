@@ -25,7 +25,7 @@
         const t = (now - d.born) / FLY, away = calm.matches ? 0 : (1 - ease(t)) ** 1.4, after = (now - d.born - FLY) / 1000, w = after > 0 && after < .7 && !calm.matches ? Math.sin(after * 75) * .09 * Math.exp(-after * 6) : 0;
         if (t >= 1 && !d.hit) { d.hit = true; if (now - d.born < FLY + 400) { burst(d, d.m === 1 ? 14 : 34, d.m === 1 ? .7 : 1); shake = Math.max(shake, d.m === 1 ? .12 : .26); if (opts.onland) opts.onland(d); } }
         if (d.hit && d.m) for (const cell of Bord3D.cells(d.n, d.m, Math.hypot(d.x, d.y))) lit.push({ cell, col: colour(d), k: .85 + .7 * Math.exp(-Math.max(0, after) * 3) });
-        return { x: d.x, y: d.y, away, dir: [d.lean + w, .2 + w, 1], spin: d.lean * 5 + away * 5, col: FLIGHTS[d.who || 0][0], col2: FLIGHTS[d.who || 0][1] };
+        return { x: d.x, y: d.y, away, dir: [d.lean + w, .2 + w, 1], spin: d.lean * 5 + away * 5, kit: Podium.kits[d.who || 0], col: FLIGHTS[d.who || 0][0], col2: FLIGHTS[d.who || 0][1] };
       });
       if (S.aim) for (const m of S.aim.all ? (S.aim.n === 25 ? [1, 2] : [1, 2, 3]) : [S.aim.m]) for (const cell of Bord3D.cells(S.aim.n, m, S.aim.all ? null : 130)) lit.unshift({ cell, col: RGB.gold, k: 1 });
       const ok = Bord3D.paint(canvas, { cam: pose(now), darts, lit, dust: sparks.map(q => [...q.p, q.s, ...q.c, Math.min(1, q.life * 1.6)]) });
@@ -60,5 +60,27 @@
       fly(path, ms) { S.path = calm.matches ? () => path(ms / 1000) : path; S.from = performance.now(); wake(ms); }, stop() { S.path = null; until = 0; sparks = []; }
     };
   }
-  root.Podium = { make };
+  // Vitrine voor één dartset: draait rustig rond, en je draait hem zelf met je vinger.
+  function show(canvas, o = {}) {
+    let kit = null, at = 80, dist = 400, goAt = 80, goDist = 400, yaw = -.35, pitch = .28, spin = .4, v = .5, frame = 0, last = 0, from = null;
+    const near = p => { // op welk stuk kijken we?
+      const k = kit, all = Pijl.long(k), part = { punt: [k.pl * .55, k.pl + 34], barrel: [k.pl + k.bl / 2, k.bl + 26], shaft: [k.pl + k.bl + k.sl / 2, k.sl + 34], flight: [all - 26, 78] }[p] || [all * .47, all * 1.17];
+      goAt = part[0]; goDist = part[1] / 2 / Math.tan(.27) / Math.min(1.2, Math.max(1, canvas.width / canvas.height || 1)) * 1.02;
+      if (p == null || !o.zoom) goDist = part[1] / 2 / Math.tan(.27) / Math.max(1, (canvas.width / canvas.height || 1)) * 1.02; };
+    let part = null;
+    function step(now) {
+      frame = 0; if (!canvas.isConnected || canvas.offsetParent === null || !kit) return; const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+      const r = canvas.getBoundingClientRect(), q = Math.min(2, devicePixelRatio || 1), w = Math.round(canvas.clientWidth * q), h = Math.round(canvas.clientHeight * q); if (w && (canvas.width !== w || canvas.height !== h)) { canvas.width = w; canvas.height = h; near(part); }
+      const f = calm.matches ? 1 : Math.min(1, dt * 7); at += (goAt - at) * f; dist += (goDist - dist) * f; if (!from) { v += ((calm.matches ? 0 : .5) - v) * Math.min(1, dt * 1.5); spin += v * dt; }
+      if (!Bord3D.dart(canvas, kit, { yaw, pitch, spin, dist, at })) { if (o.flat) o.flat(); return; }
+      if (!calm.matches || from || Math.abs(goAt - at) > .5) frame = requestAnimationFrame(step);
+    }
+    const wake = () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); } };
+    canvas.style.touchAction = 'pan-y';
+    canvas.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY, yaw, spin, performance.now()]; try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* al weg */ } wake(); });
+    canvas.addEventListener('pointermove', e => { if (!from) return; yaw = Math.max(-1.25, Math.min(1.25, from[2] + (from[0] - e.clientX) / 180)); const s = from[3] + (e.clientY - from[1]) / 60; v = (s - spin) * 30; spin = s; wake(); });
+    for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => { from = null; v = Math.max(-9, Math.min(9, v)); wake(); });
+    return { set(k) { kit = k; near(part); wake(); }, look(p) { part = p; if (kit) near(p); wake(); }, wake };
+  }
+  root.Podium = { make, show, kits: [null, null] };
 })(this);

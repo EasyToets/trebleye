@@ -62,10 +62,14 @@
     vec3 base = col * (.30 + .16 * fill + .86 * d), chrome = col * (room * (1. - .45 * sh)) + vec3(1., .96, .88) * spec * 1.3;
     return mix(base + spec * .16, chrome, metal);
   }`;
-  const VS = HEAD + `in vec3 a; in vec3 n; in vec3 c; in float k; uniform mat4 uM, uV; uniform vec3 uF, uF2; out vec3 vp, vn, vc; out float vk, fl;
-  void main() { vec4 w = uM * vec4(a, 1.); vp = w.xyz; vn = mat3(uM) * n; fl = c.x < 0. ? c.y : -1.; vc = c.x < 0. ? uF : c; vk = k; gl_Position = uV * w; }`;
-  const FS = HEAD + `in vec3 vp, vn, vc; in float vk, fl; uniform vec3 uE, uF2; uniform float uA; out vec4 o; ${LIGHT}
-  void main() { vec3 e = normalize(uE - vp), n = normalize(vn); if (dot(n, e) < 0.) n = -n; vec3 c = fl >= 0. ? mix(uF2, vc, smoothstep(.3, .36, fl)) : vc; if (fl > .9) c = uF2; vec3 q = lit(c, n, e, vk, 0.); if (fl >= 0.) q = max(q, c * .82); o = vec4(q, 1.) * uA; }`;
+  const VS = HEAD + `in vec3 a; in vec3 n; in vec3 c; in float k; uniform mat4 uM, uV; uniform vec3 uF, uF2; out vec3 vp, vn, vc; out float vk, fl, al;
+  void main() { vec4 w = uM * vec4(a, 1.); vp = w.xyz; vn = mat3(uM) * n; fl = c.x < 0. ? c.y : -1.; al = c.z; vc = c.x < 0. ? uF : c; vk = k; gl_Position = uV * w; }`;
+  const FS = HEAD + `in vec3 vp, vn, vc; in float vk, fl, al; uniform vec3 uE, uF2; uniform float uA, uP; out vec4 o; ${LIGHT}
+  void main() { vec3 e = normalize(uE - vp), n = normalize(vn); if (dot(n, e) < 0.) n = -n; vec3 c = vc;
+    if (fl >= 0.) { float w = fwidth(fl) + .004, t = 0.; // opdruk op de flight
+      if (uP < .5) t = max(1. - smoothstep(.3, .36, fl), step(.9, fl)); else if (uP < 1.5) t = 0.; else if (uP < 2.5) t = smoothstep(-w, w, abs(fract((fl + al * 1.7) * 2.6) - .5) - .25);
+      else if (uP < 3.5) t = smoothstep(.5 - w, .5 + w, al); else { vec2 q = fract(vec2(fl * 1.05 + al, fl * 1.05 - al) * 3.) - .5; t = step(0., q.x * q.y); } c = mix(vc, uF2, t); }
+     vec3 q = lit(c, n, e, vk, 0.); if (fl >= 0.) q = max(q, c * .82); o = vec4(q, 1.) * uA; }`;
   // Schaduw: alles plat op het bord, gezien vanuit de lamp.
   const VD = HEAD + `in vec3 a; uniform mat4 uM; void main() { vec3 w = (uM * vec4(a, 1.)).xyz; w.xy -= vec2(${F(SUN[0] / SUN[2])}, ${F(SUN[1] / SUN[2])}) * max(w.z, 0.) * .8; gl_Position = vec4(w.xy / 250., 0., 1.); }`;
   const FD = HEAD + 'uniform float uA; out vec4 o; void main() { o = vec4(uA); }';
@@ -119,7 +123,7 @@
   }
   function start() {
     cv = document.createElement('canvas'); gl = cv.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true }); if (!gl) throw new Error('geen webgl2');
-    cv.addEventListener('webglcontextlost', () => { gl = null; marks = null; shade = null; }); // de volgende keer opnieuw opbouwen
+    cv.addEventListener('webglcontextlost', () => { gl = null; marks = null; shade = null; kits.clear(); }); // de volgende keer opnieuw opbouwen
     P = { solid: program(VS, FS), flat: program(VD, FD), wall: program(VB, FW), face: program(VB, FB), dust: program(VP, FP) };
     const s = shapes(), full = [['a', 3], ['n', 3], ['c', 3], ['k', 1]], quad = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
     M = { board: mesh(s.board, full, P.solid), dart: mesh(s.dart, full, P.solid), flat: mesh(s.dart, full, P.flat), wall: mesh(quad, [['q', 2]], P.wall), face: mesh(quad, [['q', 2]], P.face), dust: mesh([0, 0, 0, 0, 0, 0, 0, 0], [['b', 4], ['c', 4]], P.dust) };
@@ -132,6 +136,28 @@
     if (!m) return []; if (n === 25) return [m === 2 ? [-1, -1, R.bull] : [-1, R.bull, R.outerBull]]; const i = ORDER.indexOf(n);
     if (m === 3) return [[i, R.trebleIn, R.trebleOut]]; if (m === 2) return [[i, R.doubleIn, R.doubleOut]];
     return [[i, R.outerBull, R.trebleIn], [i, R.trebleOut, R.doubleIn]].filter((_, k) => at == null || (at < 103) === !k);
+  }
+  // Elke dartset krijgt één keer een vorm; daarna is tekenen gratis.
+  const kits = new Map();
+  function shape(kit, fine) {
+    const key = JSON.stringify([kit, !!fine]); let m = kits.get(key); if (m) return m;
+    if (kits.size > 12) { const [old, o] = kits.entries().next().value; gl.deleteVertexArray(o.v); gl.deleteBuffer(o.b); kits.delete(old); }
+    m = mesh(Pijl.build(kit, fine), [['a', 3], ['n', 3], ['c', 3], ['k', 1]], P.solid); kits.set(key, m); return m;
+  }
+  function one(m, { kit, col, col2 }, fine) { // programma 'solid' staat al klaar
+    const s = P.solid, q = kit ? shape(kit, fine) : M.dart; gl.useProgram(s.p); gl.bindVertexArray(q.v); gl.uniformMatrix4fv(s.u.uM, false, m); gl.uniform1f(s.u.uP, kit ? Pijl.prints.indexOf(kit.fp) : 0);
+    gl.uniform3fv(s.u.uF, kit ? Pijl.INK[kit.fc][1] : col || [.82, .1, .09]); gl.uniform3fv(s.u.uF2, kit ? Pijl.INK[kit.fd][1] : col2 || [.97, .94, .86]); gl.drawArrays(gl.TRIANGLES, 0, q.n);
+  }
+  // Vitrine: alleen de dart, liggend, op een doorzichtige achtergrond. view: { yaw, pitch, spin, dist, at (mm vanaf de punt) }
+  function dart(target, kit, view) {
+    if (dead) return false;
+    try {
+      if (!gl) start(); const W = target.width, H = target.height; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const c = camera({ yaw: view.yaw, pitch: view.pitch, dist: view.dist, at: [0, 0, 0] }, W / H), s = P.solid;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST);
+      gl.useProgram(s.p); gl.uniformMatrix4fv(s.u.uV, false, c.m); gl.uniform3fv(s.u.uE, c.eye); gl.uniform1f(s.u.uA, 1); one(place([-view.at, 0, 0], [1, 0, 0], view.spin, 1), { kit }, true);
+      const g = target.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.drawImage(cv, 0, 0); return true;
+    } catch (e) { console.warn('3D uit:', e.message); dead = true; return false; }
   }
   // scene: cam, darts [{x, y (omlaag, mm), away 0..1, dir, spin, col, col2}], lit [{cell, col, k}], dust [[x, y, z, maat, r, g, b, a]]
   function paint(target, { cam, darts = [], lit = [], dust = [] }) {
@@ -150,7 +176,7 @@
       gl.enable(gl.DEPTH_TEST); flat(P.face, M.face, 0, 224); gl.uniform3fv(P.face.u.uE, c.eye); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shade.t); gl.uniform1i(P.face.u.uS2, 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, marks); gl.uniform1i(P.face.u.uN, 1); gl.activeTexture(gl.TEXTURE0);
       const L = new Float32Array(24), C = new Float32Array(24); lit.slice(0, 6).forEach((l, i) => { L.set(l.cell, i * 4); C.set([...l.col, l.k], i * 4); }); gl.uniform4fv(P.face.u.uL, L); gl.uniform4fv(P.face.u.uC, C); gl.drawArrays(gl.TRIANGLES, 0, 6);
       const s = P.solid; gl.useProgram(s.p); gl.uniformMatrix4fv(s.u.uV, false, c.m); gl.uniform3fv(s.u.uE, c.eye); gl.uniform1f(s.u.uA, 1); gl.uniformMatrix4fv(s.u.uM, false, ONE); gl.bindVertexArray(M.board.v); gl.drawArrays(gl.TRIANGLES, 0, M.board.n);
-      gl.bindVertexArray(M.dart.v); for (const q of at) { gl.uniformMatrix4fv(s.u.uM, false, q.m); gl.uniform3fv(s.u.uF, q.d.col || [.82, .1, .09]); gl.uniform3fv(s.u.uF2, q.d.col2 || [.97, .94, .86]); gl.drawArrays(gl.TRIANGLES, 0, M.dart.n); }
+      for (const q of at) one(q.m, q.d);
       if (dust.length) { const q = P.dust; gl.useProgram(q.p); gl.depthMask(false); gl.uniformMatrix4fv(q.u.uV, false, c.m); gl.uniform1f(q.u.uH, H * 3.6); gl.bindVertexArray(M.dust.v); gl.bindBuffer(gl.ARRAY_BUFFER, M.dust.b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dust.flat()), gl.DYNAMIC_DRAW); gl.drawArrays(gl.POINTS, 0, dust.length); gl.depthMask(true); }
       const g = target.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.drawImage(cv, 0, 0); return true;
     } catch (e) { console.warn('3D uit:', e.message); dead = true; return false; }
@@ -160,5 +186,5 @@
     const { eye, z, x, y } = camera(cam, ratio), h = Math.tan(.27) * Math.max(1, 1 / ratio), w = Math.tan(.27) * Math.max(1, ratio), sx = (nx - (cam.shift || [0, 0])[0]) * w, sy = (ny - (cam.shift || [0, 0])[1]) * h;
     const d = [0, 1, 2].map(i => x[i] * sx + y[i] * sy - z[i]), t = -eye[2] / d[2]; return t > 0 ? [eye[0] + d[0] * t, eye[1] + d[1] * t] : null;
   }
-  root.Bord3D = { paint, cells, hit, font: 1 }; // font ophogen = cijfers opnieuw tekenen
+  root.Bord3D = { paint, dart, cells, hit, font: 1 }; // font ophogen = cijfers opnieuw tekenen
 })(this);

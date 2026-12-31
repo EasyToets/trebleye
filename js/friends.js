@@ -1,17 +1,24 @@
 // Vrienden, uitdagingen en het klaarzetten van een online partij.
 (function (root) {
-  root.Friends = function ({ $, el, show, mine, change, format, begin, stop }) {
+  root.Friends = function ({ $, el, show, mine, change, format, begin, stop, profile, rival }) {
     const store = mine.store, call = (n, b) => Online.rpc(store, n, b), BAG = 'trebleye-code';
     let me = null, user = null, wait = null, duel = null, timer = 0, busy = false, sure = null;
     const open = () => !$('friends').hidden, note = (t, warn = true) => { $('frMsg').textContent = t; $('frMsg').classList.toggle('warn', warn); };
     const tell = f => { const { start, double, sets, legs } = f; return `${start}, ${double ? 'dubbel' : 'vrij'} uit, ${sets * legs === 1 ? 'één leg' : sets === 1 ? `wie het eerst ${legs} legs wint` : `wie het eerst ${sets} sets wint${legs > 1 ? `, een set is ${legs} legs` : ''}`}`; };
     const ago = s => s < 70 ? 'Nu online' : s < 3600 ? `${Math.max(2, Math.round(s / 60))} minuten geleden online` : s < 86400 ? `${Math.round(s / 3600)} uur geleden online` : s < 172800 ? 'Gisteren online' : `${Math.round(s / 86400)} dagen geleden online`;
     const button = (text, f, cls) => { const b = el('button', cls || '', text); b.type = 'button'; b.onclick = () => run(f, b); return b; };
-    const line = (name, sub, ...buttons) => { const d = el('div', 'who'), t = el('span'); t.append(el('b', '', name), el('small', '', sub)); d.append(t, ...buttons); return d; };
+    const line = (name, sub, ...buttons) => { const d = el('div', 'who'), t = el('span'); d.t = t; t.append(el('b', '', name), el('small', '', sub)); d.append(t, ...buttons); return d; };
     // Eén ding tegelijk; fouten komen bovenaan te staan.
     async function run(f, b) { if (busy) return; busy = true; if (b) b.disabled = true; note(''); try { await f(); } catch (e) { note(e.message); } finally { busy = false; if (b) b.disabled = false; draw(); } }
 
-    async function load() { const id = store.user && store.user.id; const d = await call('hello'); if (store.user && store.user.id === id) me = d; }
+    async function load() { const id = store.user && store.user.id; const [d, l] = await Promise.all([call('hello'), call('looks').catch(() => ({}))]); if (store.user && store.user.id === id) { me = d; looks = l || {}; } }
+    let looks = {};
+    // Vriend in de lijst: foto erbij, en een tik opent het profiel met de pijlen.
+    function friend(i, ...rest) {
+      const d = line(i.name, ago(i.ago), ...rest), b = el('button', 'plain pic'); b.type = 'button'; b.setAttribute('aria-label', `Profiel en pijlen van ${i.name}`); b.append(profile.face(i.name, ''), d.t); d.prepend(b);
+      const got = profile.other(i.id, looks[i.id] || 0); got.then(p => { if (p && p.photo) b.firstChild.replaceWith(profile.face(i.name, p.photo)); }).catch(() => {});
+      b.onclick = () => run(async () => { const p = await profile.other(i.id, looks[i.id] || 0); if (p) profile.visit(p, 'friends'); }); return d;
+    }
     function plan() {
       clearTimeout(timer);
       timer = setTimeout(async () => {
@@ -25,7 +32,10 @@
       const w = wait, m = await call('join_match', { p_id: w.id }); if (wait !== w) return;
       if (m && m.status === 'live') { wait = null; ready(m); } else if (m && m.status !== 'done') wait = m; else { wait = null; note(w.names[1] ? `${w.names[1]} kan nu niet.` : 'Deze partij is verlopen.'); }
     }
-    function ready(m) { duel = begin(m); note(''); }
+    function ready(m) {
+      const d = duel = begin(m); note(''); $('frRival').hidden = true; rival(null);
+      call('rival', { p_id: m.id }).then(id => id && profile.other(id, Date.now())).then(p => { if (!p || duel !== d) return; rival(p); $('frRival').hidden = false; $('frRival').replaceChildren(profile.face(p.name, p.photo), el('span', '', `Bekijk de pijlen van ${p.name}`)); $('frRival').onclick = () => profile.visit(p, 'friends'); }).catch(() => {});
+    }
     async function join(b) { const m = await call('join_match', b); if (m && (m.status === 'open' || m.status === 'wait')) { wait = m; return plan(); } if (!m || m.status === 'done') { await load(); return note('Deze partij is al begonnen of gestopt. Vraag om een nieuwe.'); } ready(m); }
     async function code(text) {
       const c = text.replace(/[^a-z0-9]/gi, '').toUpperCase(); if (!c) return;
@@ -57,7 +67,7 @@
       $('frNews').hidden = !$('frNews').children.length;
       $('frForm').textContent = tell(format()); $('frMine').textContent = me.code;
       const drop = (i, text) => sure === i.id ? button('Echt weg?', async () => { sure = null; await call('drop_friend', { p_id: i.id }); await load(); }) : (() => { const b = button('×', async () => { sure = i.id; }, 'plain icon'); b.setAttribute('aria-label', text); return b; })();
-      $('frList').replaceChildren(...me.friends.map(i => { const d = line(i.name, ago(i.ago), drop(i, `${i.name} verwijderen`), button('Daag uit', async () => { wait = await call('start_match', { p_setup: format(), p_friend: i.id }); plan(); }, 'primary')); if (i.ago < 70) d.classList.add('here'); return d; }),
+      $('frList').replaceChildren(...me.friends.map(i => { const d = friend(i, drop(i, `${i.name} verwijderen`), button('Daag uit', async () => { wait = await call('start_match', { p_setup: format(), p_friend: i.id }); plan(); }, 'primary')); if (i.ago < 70) d.classList.add('here'); return d; }),
         ...me.sent.map(i => line(i.name, 'Heeft je verzoek nog niet aangenomen', drop(i, `Verzoek aan ${i.name} intrekken`))));
       $('frList').hidden = !$('frList').children.length; $('frNone').hidden = !!$('frList').children.length;
     }

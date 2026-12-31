@@ -2,7 +2,7 @@
 (function (root) {
   root.Mine = function ({ $, el, show, drawHeat, named }) {
     const nr = (v, d = 1) => v.toFixed(d).replace('.', ','), day = at => new Date(at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }), full = at => new Date(at).toLocaleString('nl-NL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-    let page = 0, only = 0, open = false, most = 20, wasUser = null, joining = true, hook = null;
+    let page = 0, only = 0, open = false, most = 20, wasUser = null, joining = true; const hooks = [];
     let storage; try { storage = root.localStorage; } catch (e) { storage = { getItem: () => null, setItem() { throw 0; }, removeItem() {} }; }
     const store = new Store({ ...(root.TREBLEYE || {}), storage, fetch: (...a) => fetch(...a), changed: () => refresh() });
     const svg = (tag, set, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in set) e.setAttribute(k, set[k]); if (text != null) e.textContent = text; return e; };
@@ -18,7 +18,7 @@
       wasUser = u && u.id;
       if (open) stats();
       if ($('account').open) account();
-      if (hook) hook();
+      for (const f of hooks) f();
     }
 
     // ---------- statistieken ----------
@@ -176,7 +176,7 @@
         if (done) { const ok = store.put(game.mode ? Training.pack(game) : Stats.pack(game)); game.kept = true; soon(); return ok; }
         if (game.kept) { store.remove(game.id); game.kept = false; soon(); }
         return true;
-      }, store, account: openAccount, hook: f => { hook = f; }
+      }, store, account: openAccount, hook: f => { hooks.push(f); }
     };
   };
 })(this);

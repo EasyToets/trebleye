@@ -1,6 +1,6 @@
 // Laat de app ook zonder internet werken. Eerst het net, dus een nieuwe versie komt vanzelf door; lukt dat niet, dan de bewaarde kopie.
-const CACHE = 'trebleye-21';
-const FILES = ['./', 'style.css', 'app.webmanifest', 'app/icoon-180.png', 'app/icoon-192.png', 'app/caller.json', 'app/caller.mp3', 'app/effecten.json', 'app/effecten.bin', ...['board', 'calibrate', 'learn', 'tracker', 'detector', 'game', 'cricket', 'bot', 'train', 'sim', 'draw', 'bord3d', 'podium', 'sound', 'config', 'stats', 'store', 'mine', 'online', 'friends', 'app'].map(f => `js/${f}.js`)];
+const CACHE = 'trebleye-22';
+const FILES = ['./', 'style.css', 'app.webmanifest', 'app/icoon-180.png', 'app/icoon-192.png', 'app/caller.json', 'app/caller.mp3', 'app/effecten.json', 'app/effecten.bin', ...['board', 'calibrate', 'learn', 'tracker', 'punt-net', 'punt', 'detector', 'game', 'cricket', 'bot', 'train', 'sim', 'draw', 'pijl', 'bord3d', 'podium', 'sound', 'config', 'stats', 'store', 'mine', 'online', 'profiel', 'friends', 'app'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('trebleye-') && n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
